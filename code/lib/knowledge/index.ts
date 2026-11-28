@@ -137,3 +137,24 @@ export async function getRepresentativeChunks(opts: {
   }
   return hits;
 }
+
+/**
+ * Returns the subset of `documentIds` that actually belong to `courseId`.
+ *
+ * Module generation trusts the document ids stored on an instance, so every
+ * path that stores or consumes them must pass through here. Without it, a
+ * crafted form post could point a module in one course at another course's
+ * material.
+ */
+export async function filterCourseDocumentIds(
+  courseId: string,
+  documentIds: string[],
+): Promise<string[]> {
+  if (documentIds.length === 0) return [];
+  const rows = await prisma.knowledgeDocument.findMany({
+    where: { id: { in: documentIds }, sourceFile: { courseId } },
+    select: { id: true },
+  });
+  const allowed = new Set(rows.map((r) => r.id));
+  return [...new Set(documentIds)].filter((id) => allowed.has(id));
+}

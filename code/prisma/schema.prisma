@@ -170,7 +170,7 @@ model KnowledgeDocument {
 }
 
 model KnowledgeChunk {
-  id          String                      @id @default(cuid())
+  id          String                       @id @default(cuid())
   documentId  String
   ordinal     Int
   content     String
@@ -199,6 +199,14 @@ model Concept {
 
 // ---------------------------------------------------------------- modules
 
+/// Who besides the creator can open a module. Teachers and admins can always
+/// open everything in their course, read-only — visibility only governs other
+/// students.
+enum ModuleVisibility {
+  PRIVATE
+  SHARED
+}
+
 enum ModuleStatus {
   DRAFT
   GENERATING
@@ -207,17 +215,19 @@ enum ModuleStatus {
 }
 
 model ModuleInstance {
-  id                String       @id @default(cuid())
+  id                String           @id @default(cuid())
   courseId          String
   moduleType        String
   title             String
   config            Json
   sourceDocumentIds String[]
   createdById       String
-  status            ModuleStatus @default(DRAFT)
+  /// Set by the server from the creator's course access, never from the form.
+  visibility        ModuleVisibility @default(PRIVATE)
+  status            ModuleStatus     @default(DRAFT)
   error             String?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
   course    Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
   createdBy User             @relation("ModuleCreator", fields: [createdById], references: [id], onDelete: Cascade)
@@ -225,6 +235,7 @@ model ModuleInstance {
   progress  ModuleProgress[]
 
   @@index([courseId])
+  @@index([courseId, createdById])
 }
 
 model ModuleContent {

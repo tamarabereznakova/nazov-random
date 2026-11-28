@@ -5,7 +5,21 @@ import { RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import { deleteModuleAction, regenerateModuleAction } from "../actions";
 
-export function TeacherControls({ instanceId }: { instanceId: string }) {
+/**
+ * Regenerate and delete. Rendered only for someone who may manage the module
+ * (its creator, or an admin) — the server enforces the same rule, so hiding
+ * this is a courtesy and never the protection.
+ *
+ * `ownerName` is set when an admin is acting on someone else's module, so the
+ * delete confirmation says whose work is about to disappear.
+ */
+export function ModuleControls({
+  instanceId,
+  ownerName,
+}: {
+  instanceId: string;
+  ownerName?: string;
+}) {
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,6 +31,8 @@ export function TeacherControls({ instanceId }: { instanceId: string }) {
         disabled={pending}
         onClick={() =>
           startTransition(async () => {
+            setNotice(null);
+            setError(null);
             const result = await regenerateModuleAction(instanceId);
             setNotice(result.message ?? null);
             setError(result.error ?? null);
@@ -31,7 +47,10 @@ export function TeacherControls({ instanceId }: { instanceId: string }) {
         variant="danger"
         disabled={pending}
         onClick={() => {
-          if (!confirm("Delete this module and all student progress on it?")) return;
+          const message = ownerName
+            ? `This is ${ownerName}'s own module. Delete it and their progress on it? This cannot be undone.`
+            : "Delete this module and your progress on it? This cannot be undone.";
+          if (!confirm(message)) return;
           startTransition(() => deleteModuleAction(instanceId));
         }}
       >

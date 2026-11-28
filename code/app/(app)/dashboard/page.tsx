@@ -4,11 +4,22 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/guards";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
 import { ai } from "@/lib/ai/client";
+import { visibleModulesWhere } from "@/lib/modules/policy";
 
 export default async function DashboardPage() {
   const user = await requireUser({ redirectTo: "/sign-in" });
 
   const mocked = await ai.isMocked();
+
+  // Counts must follow the same visibility rule as the lists they summarise,
+  // or "N modules" on a course card would reveal how much private material
+  // other students have made. Admins see everything; for anyone else this is
+  // shared material plus their own, so a course owner's card can read lower
+  // than the course page, which also lists their students' material.
+  const visibleToMe = visibleModulesWhere({
+    viewerId: user.id,
+    viewerCanTeach: user.role === Role.ADMIN,
+  });
 
   const [courses, moduleCount, progress] = await Promise.all([
     prisma.course.findMany({
@@ -24,14 +35,23 @@ export default async function DashboardPage() {
       orderBy: { updatedAt: "desc" },
       take: 6,
       include: {
-        _count: { select: { sourceFiles: true, moduleInstances: true, enrollments: true } },
+        _count: {
+          select: {
+            sourceFiles: true,
+            moduleInstances: { where: visibleToMe },
+            enrollments: true,
+          },
+        },
       },
     }),
     prisma.moduleInstance.count({
       where:
         user.role === Role.ADMIN
           ? {}
-          : { course: { enrollments: { some: { userId: user.id } } } },
+          : {
+              course: { enrollments: { some: { userId: user.id } } },
+              ...visibleToMe,
+            },
     }),
     prisma.moduleProgress.count({ where: { userId: user.id } }),
   ]);

@@ -186,6 +186,33 @@ Re-running ingestion with a better prompt or model never requires re-uploading.
 transaction. Each `KnowledgeDocument` records the `pipelineVersion` and `model`
 that produced it.
 
+### Study material ownership
+
+Learning modules (flashcard decks, quizzes) are **owned by whoever creates them**:
+
+| Creator | Visibility | Who can open it | Who can regenerate / delete |
+|---|---|---|---|
+| Student | `PRIVATE` | the student; teachers and admins, **read-only** | the student, or an admin |
+| Teacher | `SHARED` | everyone in the course | the teacher, or an admin |
+
+Source files and the knowledge base stay teacher-uploaded and course-wide; students
+generate their own material *from* that shared knowledge base. Visibility is set on
+the server from the creator's course access and is never read from the form.
+
+The rules live once, in `lib/modules/policy.ts` (pure, no Prisma, unit-tested as a
+full matrix), and every action and page that takes a module id goes through
+`lib/modules/access.ts`. A missing module, a module in another course and another
+student's private module all return the same 404, so ids cannot be probed. A teacher
+viewing a student's module sees that student's progress but cannot write to it —
+the server action refuses, not just the UI.
+
+Two consequences worth knowing:
+
+- Deleting a user (Administration) deletes the study material they created.
+- Removing a student from a course leaves their private modules in place: the teacher
+  still sees them under "Students' material", and re-enrolling restores the student's
+  access. Only the student or an admin can delete them.
+
 ### Authorization
 
 Role lives on the `User` row and travels in the JWT. Course access is separate
@@ -260,6 +287,13 @@ To check that a revoked account really loses access, sign in, delete the user
 not render the dashboard.
 
 ## Known gaps
+
+- **No per-user cost limit on generation.** Any enrolled student can create modules and
+  regenerate their own, and each is a paid AI call. A `GENERATING` lock stops two
+  parallel runs of the *same* module, but nothing caps how many modules a student makes.
+  Add a quota before opening this to a real class.
+- **Generation runs inside the request.** A classroom generating at once means many
+  long-lived server actions against one process and one provider key.
 
 - **Ingestion runs inline.** A large file can exceed a serverless request
   timeout. `runIngest(sourceFileId)` is a plain async function, so moving it

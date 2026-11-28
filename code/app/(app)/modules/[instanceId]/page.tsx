@@ -1,18 +1,22 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { prisma } from "@/lib/db";
-import { requireCourseAccess } from "@/lib/auth/guards";
+import { ArrowLeft, Eye } from "lucide-react";
+import { ForbiddenError } from "@/lib/auth/guards";
+import { loadModuleForViewer } from "@/lib/modules/access";
 import { getModule, hasModule } from "@/lib/modules/registry";
 import { getLatestContent, getProgress } from "@/lib/modules/service";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { ModuleHost } from "./module-host";
-import { TeacherControls } from "./teacher-controls";
+import { ModuleControls } from "./module-controls";
 
 /**
  * Generic host for every module type: loads the instance, its latest content
- * and the viewer's progress, then hands them to the module's own renderer.
+ * and the relevant progress, then hands them to the module's own renderer.
  * Adding a module type requires no change to this file.
+ *
+ * Access goes through loadModuleForViewer, so "no such module", "not in your
+ * course" and "someone else's private module" are the same 404 — the page
+ * cannot be used to probe which ids exist.
  */
 export default async function ModulePage({
   params,
@@ -21,13 +25,14 @@ export default async function ModulePage({
 }) {
   const { instanceId } = await params;
 
-  const instance = await prisma.moduleInstance.findUnique({
-    where: { id: instanceId },
-    include: { course: { select: { id: true, title: true } } },
-  });
-  if (!instance) notFound();
-
-  const { user, canTeach } = await requireCourseAccess(instance.courseId, "view");
+  let loaded;
+  try {
+    loaded = await loadModuleForViewer(instanceId);
+  } catch (err) {
+    if (err instanceof ForbiddenError) notFound();
+    throw err;
+  }
+  const { instance, isOwner, canManage, canRecordProgress, progressUserId } = loaded;
 
   if (!hasModule(instance.moduleType)) {
     return (
@@ -41,13 +46,17 @@ export default async function ModulePage({
   const learningModule = getModule(instance.moduleType);
   const [content, progressRow] = await Promise.all([
     getLatestContent(instance.id),
-    getProgress(instance.id, user.id),
+    getProgress(instance.id, progressUserId),
   ]);
 
   const payload = content ? learningModule.payloadSchema.safeParse(content.payload) : null;
   const progress = progressRow
     ? learningModule.progressSchema.safeParse(progressRow.state)
     : null;
+
+  const ownerName = instance.createdBy.name ?? instance.createdBy.email;
+  // someone looking at a student's private module: a teacher, or an admin
+  const viewingSomeoneElses = instance.visibility === "PRIVATE" && !isOwner;
 
   return (
     <>
@@ -63,6 +72,13 @@ export default async function ModulePage({
         description={`${learningModule.name} · ${learningModule.description}`}
         action={
           <div className="flex items-center gap-2">
+            <Badge tone={instance.visibility === "SHARED" ? "blue" : "neutral"}>
+              {instance.visibility === "SHARED"
+                ? "shared with class"
+                : isOwner
+                  ? "private to you"
+                  : "private"}
+            </Badge>
             <Badge
               tone={
                 instance.status === "READY"
@@ -79,15 +95,30 @@ export default async function ModulePage({
         }
       />
 
+      {viewingSomeoneElses && (
+        <Card className="mb-6 border-blue-200 bg-blue-50 dark:border-blue-900/60 dark:bg-blue-950/30">
+          <p className="flex items-start gap-2 text-sm text-blue-900 dark:text-blue-200">
+            <Eye className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              This is <strong>{ownerName}</strong>&apos;s private module. You are viewing
+              it read-only, with their progress shown. Only they can change it.
+            </span>
+          </p>
+        </Card>
+      )}
+
       {instance.error && (
         <Card className="mb-6 border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30">
           <p className="text-sm text-red-800 dark:text-red-300">{instance.error}</p>
         </Card>
       )}
 
-      {canTeach && (
+      {canManage && (
         <div className="mb-6">
-          <TeacherControls instanceId={instance.id} />
+          <ModuleControls
+            instanceId={instance.id}
+            ownerName={isOwner ? undefined : ownerName}
+          />
         </div>
       )}
 
@@ -95,15 +126,19 @@ export default async function ModulePage({
         <EmptyState
           title="No content generated yet"
           description={
-            canTeach
+            canManage
               ? "Use Regenerate above to build this module from the course knowledge base."
-              : "Your teacher has not generated this module's content yet."
+              : "This module's content has not been generated yet."
           }
         />
       ) : !payload?.success ? (
         <EmptyState
           title="Stored content does not match this module's schema"
-          description="The module was probably updated after this content was generated. Regenerate it."
+          description={
+            canManage
+              ? "The module was probably updated after this content was generated. Regenerate it."
+              : "The module was probably updated after this content was generated. Its owner needs to regenerate it."
+          }
         />
       ) : (
         <ModuleHost
@@ -113,6 +148,7 @@ export default async function ModulePage({
           initialProgress={
             progress?.success ? progress.data : learningModule.initialProgress
           }
+          readOnly={!canRecordProgress}
         />
       )}
     </>

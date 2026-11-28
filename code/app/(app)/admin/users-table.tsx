@@ -75,7 +75,7 @@ export function UsersTable({
                     onClick={() => {
                       if (
                         !confirm(
-                          `Delete ${user.email}? Their courses, uploads and progress go with them.`,
+                          `Delete ${user.email}? Their courses, uploads, progress and any study material they created go with them. This cannot be undone.`,
                         )
                       )
                         return;

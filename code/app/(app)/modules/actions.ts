@@ -5,9 +5,16 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireCourseAccess, requireUser } from "@/lib/auth/guards";
+import { ForbiddenError, requireCourseAccess } from "@/lib/auth/guards";
+import { filterCourseDocumentIds } from "@/lib/knowledge";
+import { loadModuleForViewer } from "@/lib/modules/access";
+import { visibilityForCreator } from "@/lib/modules/policy";
 import { getModule, hasModule } from "@/lib/modules/registry";
-import { generateModuleContent, saveProgress } from "@/lib/modules/service";
+import {
+  ModuleBusyError,
+  generateModuleContent,
+  saveProgress,
+} from "@/lib/modules/service";
 
 export interface ModuleFormState {
   error?: string;
@@ -24,13 +31,17 @@ const createSchema = z.object({
  * Creates a module instance and generates its first content in one step.
  * Config is validated by the module's own configSchema — core code never
  * knows what a module's options mean.
+ *
+ * Any member of the course may create one. A student's module is private to
+ * them; a teacher's is shared with the class. Which one is decided here, from
+ * the caller's course access, and is never read from the form.
  */
 export async function createModuleAction(
   courseId: string,
   _prev: ModuleFormState,
   formData: FormData,
 ): Promise<ModuleFormState> {
-  const { user } = await requireCourseAccess(courseId, "teach");
+  const { user, canTeach } = await requireCourseAccess(courseId, "view");
 
   const moduleType = String(formData.get("moduleType") ?? "");
   if (!hasModule(moduleType)) return { error: `Unknown module type: ${moduleType}` };
@@ -41,6 +52,16 @@ export async function createModuleAction(
     documentIds: formData.getAll("documentIds").map(String),
   });
   if (!parsedBase.success) return { error: parsedBase.error.issues[0].message };
+
+  // Every submitted document must belong to THIS course. Without this, anyone
+  // enrolled could post another course's document ids and have a module
+  // generated from material they have no access to. (generateModuleContent
+  // checks again where the ids are actually read; this is for a clear error.)
+  const requestedIds = [...new Set(parsedBase.data.documentIds)];
+  const courseDocumentIds = await filterCourseDocumentIds(courseId, requestedIds);
+  if (courseDocumentIds.length !== requestedIds.length) {
+    return { error: "One or more selected documents are not part of this course." };
+  }
 
   const learningModule = getModule(moduleType);
 
@@ -66,8 +87,9 @@ export async function createModuleAction(
       moduleType,
       title: parsedBase.data.title,
       config: config.data as object,
-      sourceDocumentIds: parsedBase.data.documentIds,
+      sourceDocumentIds: courseDocumentIds,
       createdById: user.id,
+      visibility: visibilityForCreator(canTeach),
       status: ModuleStatus.DRAFT,
     },
   });
@@ -87,14 +109,13 @@ export async function createModuleAction(
   redirect(`/modules/${instance.id}`);
 }
 
+/** Regenerating and deleting are owner-only (plus admin): a teacher can read a
+ *  student's module but not alter it. */
 export async function regenerateModuleAction(
   moduleInstanceId: string,
 ): Promise<ModuleFormState> {
-  const instance = await prisma.moduleInstance.findUniqueOrThrow({
-    where: { id: moduleInstanceId },
-    select: { courseId: true },
-  });
-  await requireCourseAccess(instance.courseId, "teach");
+  const { canManage } = await loadModuleForViewer(moduleInstanceId);
+  if (!canManage) throw new ForbiddenError("Module not found");
 
   try {
     const content = await generateModuleContent(moduleInstanceId);
@@ -102,16 +123,14 @@ export async function regenerateModuleAction(
     return { message: `Generated version ${content.generation}.` };
   } catch (err) {
     revalidatePath(`/modules/${moduleInstanceId}`);
+    if (err instanceof ModuleBusyError) return { error: err.message };
     return { error: err instanceof Error ? err.message : "Generation failed" };
   }
 }
 
 export async function deleteModuleAction(moduleInstanceId: string) {
-  const instance = await prisma.moduleInstance.findUniqueOrThrow({
-    where: { id: moduleInstanceId },
-    select: { courseId: true },
-  });
-  await requireCourseAccess(instance.courseId, "teach");
+  const { canManage, instance } = await loadModuleForViewer(moduleInstanceId);
+  if (!canManage) throw new ForbiddenError("Module not found");
 
   await prisma.moduleInstance.delete({ where: { id: moduleInstanceId } });
   revalidatePath(`/courses/${instance.courseId}`);
@@ -121,15 +140,14 @@ export async function deleteModuleAction(moduleInstanceId: string) {
 /**
  * The one progress endpoint every module shares. The state is opaque here and
  * validated by the module's progressSchema inside saveProgress.
+ *
+ * Gated on canRecordProgress, not on being able to view: a teacher browsing a
+ * student's private module has read-only access, and the client-side readOnly
+ * flag alone would not stop a hand-crafted call to this action.
  */
 export async function saveProgressAction(moduleInstanceId: string, state: unknown) {
-  const user = await requireUser();
-
-  const instance = await prisma.moduleInstance.findUniqueOrThrow({
-    where: { id: moduleInstanceId },
-    select: { courseId: true, moduleType: true },
-  });
-  await requireCourseAccess(instance.courseId, "view");
+  const { user, instance, canRecordProgress } = await loadModuleForViewer(moduleInstanceId);
+  if (!canRecordProgress) throw new ForbiddenError("Module not found");
 
   await saveProgress({
     moduleInstanceId,

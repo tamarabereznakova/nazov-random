@@ -4,8 +4,8 @@ import { Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireCourseAccess } from "@/lib/auth/guards";
 import { getCourseDocuments } from "@/lib/knowledge";
-import { listModules } from "@/lib/modules/registry";
-import { getModule } from "@/lib/modules/registry";
+import { getModule, listModules } from "@/lib/modules/registry";
+import { visibleModulesWhere } from "@/lib/modules/policy";
 import {
   Badge,
   ButtonLink,
@@ -39,22 +39,54 @@ export default async function CoursePage({
     include: {
       owner: { select: { name: true, email: true } },
       sourceFiles: { orderBy: { createdAt: "desc" } },
-      enrollments: {
-        include: { user: { select: { id: true, name: true, email: true, role: true } } },
-        orderBy: { createdAt: "asc" },
-      },
-      moduleInstances: {
-        orderBy: { createdAt: "desc" },
-        include: {
-          progress: { where: { userId: user.id } },
-          _count: { select: { progress: true } },
-        },
-      },
+      _count: { select: { enrollments: true } },
     },
   });
   if (!course) notFound();
 
+  // Names and emails of everyone enrolled go to teachers only. Students are
+  // shown a head-count, so the data never leaves the database for them.
+  const members = canTeach
+    ? await prisma.enrollment.findMany({
+        where: { courseId },
+        include: { user: { select: { id: true, name: true, email: true, role: true } } },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
+
+  // IMPORTANT: this list is per-viewer. The page is rendered dynamically on
+  // every request because it reads the session; never wrap this query in
+  // unstable_cache / "use cache" and never add `export const revalidate`, or
+  // one student's private modules could be served to another.
+  const modules = await prisma.moduleInstance.findMany({
+    where: { courseId, ...visibleModulesWhere({ viewerId: user.id, viewerCanTeach: canTeach }) },
+    orderBy: { createdAt: "desc" },
+    include: {
+      progress: { where: { userId: user.id }, select: { score: true } },
+      createdBy: { select: { id: true, name: true, email: true } },
+    },
+  });
+
+  // Teachers also see how learners are doing. One query, scoped to this
+  // course's modules, and only run for people allowed to see it.
+  const allProgress = canTeach
+    ? await prisma.moduleProgress.findMany({
+        where: { moduleInstance: { courseId } },
+        select: { moduleInstanceId: true, userId: true, score: true },
+      })
+    : [];
+
   const documents = await getCourseDocuments(courseId);
+
+  const shared = modules.filter((m) => m.visibility === "SHARED");
+  const myPrivate = modules.filter(
+    (m) => m.visibility === "PRIVATE" && m.createdById === user.id,
+  );
+  // can only be non-empty for teachers/admins: visibleModulesWhere already
+  // removed these rows from everyone else's query
+  const studentsPrivate = modules.filter(
+    (m) => m.visibility === "PRIVATE" && m.createdById !== user.id,
+  );
 
   return (
     <>
@@ -84,77 +116,58 @@ export default async function CoursePage({
 
       <div className="grid gap-8 lg:grid-cols-3">
         <div className="space-y-8 lg:col-span-2">
-          {/* learning modules */}
-          <section>
-            <h2 className="mb-4 text-lg font-medium">Learning modules</h2>
-            {course.moduleInstances.length === 0 ? (
-              <EmptyState
-                title="No modules yet"
-                description={
-                  canTeach
-                    ? "Generate a module from the indexed material."
-                    : "Your teacher has not added any modules yet."
-                }
-              />
-            ) : (
-              <div className="space-y-3">
-                {course.moduleInstances.map((instance) => {
-                  const registered = (() => {
-                    try {
-                      return getModule(instance.moduleType);
-                    } catch {
-                      return null;
-                    }
-                  })();
-                  const myProgress = instance.progress[0];
-                  return (
-                    <Link key={instance.id} href={`/modules/${instance.id}`} className="block">
-                      <Card className="transition hover:border-neutral-400 dark:hover:border-neutral-600">
-                        <div className="flex items-start justify-between gap-4">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h3 className="font-medium">{instance.title}</h3>
-                              <Badge>{registered?.name ?? instance.moduleType}</Badge>
-                              {instance.status === "FAILED" && (
-                                <Badge tone="red">failed</Badge>
-                              )}
-                            </div>
-                            <p className="mt-1 text-xs text-neutral-500">
-                              {instance.sourceDocumentIds.length} source document(s) ·
-                              created {formatDate(instance.createdAt)}
-                              {canTeach && ` · ${instance._count.progress} learner(s) started`}
-                            </p>
-                          </div>
-                          {myProgress?.score != null && (
-                            <Badge tone={myProgress.score >= 80 ? "green" : "neutral"}>
-                              {Math.round(myProgress.score)}%
-                            </Badge>
-                          )}
-                        </div>
-                      </Card>
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          {/* learning modules — three groups so ownership is visible, not implied */}
+          <ModuleGroup
+            title="My material"
+            hint="Only you can see these."
+            emptyText={
+              canTeach
+                ? undefined
+                : "Create a flashcard deck or quiz from the course material below. Nobody else will see it."
+            }
+            items={myPrivate}
+            canTeach={canTeach}
+            allProgress={allProgress}
+          />
+
+          <ModuleGroup
+            title="Class material"
+            hint="Shared with everyone in the course."
+            emptyText="Nothing has been shared with the class yet."
+            items={shared}
+            canTeach={canTeach}
+            allProgress={allProgress}
+          />
 
           {canTeach && (
-            <CreateModulePanel
-              courseId={courseId}
-              documents={documents.map((d) => ({
-                id: d.id,
-                title: d.title,
-                chunkCount: d._count.chunks,
-              }))}
-              modules={listModules().map((m) => ({
-                key: m.key,
-                name: m.name,
-                description: m.description,
-                configFields: m.configFields,
-              }))}
+            <ModuleGroup
+              title="Students' material"
+              hint="Private to each student. You can open it read-only."
+              emptyText="No student has created any material yet."
+              items={studentsPrivate}
+              canTeach={canTeach}
+              allProgress={allProgress}
+              showOwner
             />
           )}
+
+          {/* every member can create; what they create is private to students and
+              shared when a teacher makes it */}
+          <CreateModulePanel
+            courseId={courseId}
+            canTeach={canTeach}
+            documents={documents.map((d) => ({
+              id: d.id,
+              title: d.title,
+              chunkCount: d._count.chunks,
+            }))}
+            modules={listModules().map((m) => ({
+              key: m.key,
+              name: m.name,
+              description: m.description,
+              configFields: m.configFields,
+            }))}
+          />
 
           {/* knowledge base */}
           <section>
@@ -228,7 +241,7 @@ export default async function CoursePage({
               <EnrollmentPanel
                 courseId={courseId}
                 ownerId={course.ownerId}
-                members={course.enrollments.map((e) => ({
+                members={members.map((e) => ({
                   userId: e.user.id,
                   name: e.user.name,
                   email: e.user.email,
@@ -239,7 +252,7 @@ export default async function CoursePage({
             ) : (
               <Card>
                 <p className="text-sm text-neutral-500">
-                  {course.enrollments.length} people enrolled.
+                  {course._count.enrollments} people enrolled.
                 </p>
               </Card>
             )}
@@ -253,5 +266,97 @@ export default async function CoursePage({
         </div>
       </div>
     </>
+  );
+}
+
+type ModuleRow = Awaited<
+  ReturnType<typeof prisma.moduleInstance.findMany<{
+    include: {
+      progress: { select: { score: true } };
+      createdBy: { select: { id: true; name: true; email: true } };
+    };
+  }>>
+>[number];
+
+function ModuleGroup({
+  title,
+  hint,
+  emptyText,
+  items,
+  canTeach,
+  allProgress,
+  showOwner,
+}: {
+  title: string;
+  hint: string;
+  emptyText?: string;
+  items: ModuleRow[];
+  canTeach: boolean;
+  allProgress: { moduleInstanceId: string; userId: string; score: number | null }[];
+  showOwner?: boolean;
+}) {
+  // a group with nothing to show and nothing useful to say stays out of the way
+  if (items.length === 0 && !emptyText) return null;
+
+  return (
+    <section>
+      <div className="mb-4">
+        <h2 className="text-lg font-medium">{title}</h2>
+        <p className="text-xs text-neutral-500">{hint}</p>
+      </div>
+
+      {items.length === 0 ? (
+        <EmptyState title={`No ${title.toLowerCase()} yet`} description={emptyText} />
+      ) : (
+        <div className="space-y-3">
+          {items.map((instance) => {
+            const registered = (() => {
+              try {
+                return getModule(instance.moduleType);
+              } catch {
+                return null;
+              }
+            })();
+
+            const ownerName = instance.createdBy.name ?? instance.createdBy.email;
+            const rows = allProgress.filter((r) => r.moduleInstanceId === instance.id);
+            // a student's private module shows its owner's score; anything else
+            // shows the viewer's own
+            const score = showOwner
+              ? rows.find((r) => r.userId === instance.createdById)?.score
+              : instance.progress[0]?.score;
+
+            return (
+              <Link key={instance.id} href={`/modules/${instance.id}`} className="block">
+                <Card className="transition hover:border-neutral-400 dark:hover:border-neutral-600">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-medium">{instance.title}</h3>
+                        <Badge>{registered?.name ?? instance.moduleType}</Badge>
+                        {instance.status === "FAILED" && <Badge tone="red">failed</Badge>}
+                      </div>
+                      <p className="mt-1 text-xs text-neutral-500">
+                        {showOwner && `${ownerName} · `}
+                        {instance.sourceDocumentIds.length} source document(s) · created{" "}
+                        {formatDate(instance.createdAt)}
+                        {canTeach &&
+                          instance.visibility === "SHARED" &&
+                          ` · ${rows.length} learner(s) started`}
+                      </p>
+                    </div>
+                    {score != null && (
+                      <Badge tone={score >= 80 ? "green" : "neutral"}>
+                        {Math.round(score)}%
+                      </Badge>
+                    )}
+                  </div>
+                </Card>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }

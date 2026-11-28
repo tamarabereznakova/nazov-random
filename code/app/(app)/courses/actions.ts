@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireCourseAccess, requireRole, requireUser } from "@/lib/auth/guards";
+import { visibleModulesWhere } from "@/lib/modules/policy";
 
 export interface FormState {
   error?: string;
@@ -138,7 +139,18 @@ export async function listVisibleCourses() {
     include: {
       owner: { select: { name: true, email: true } },
       _count: {
-        select: { sourceFiles: true, moduleInstances: true, enrollments: true },
+        select: {
+          sourceFiles: true,
+          // same rule as the course page's list: no counting other students'
+          // private modules. See the note in dashboard/page.tsx.
+          moduleInstances: {
+            where: visibleModulesWhere({
+              viewerId: user.id,
+              viewerCanTeach: user.role === Role.ADMIN,
+            }),
+          },
+          enrollments: true,
+        },
       },
     },
   });

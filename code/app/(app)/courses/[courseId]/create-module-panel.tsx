@@ -14,15 +14,21 @@ interface ModuleOption {
 }
 
 /**
- * Teacher-facing module creation. The options form is built from each module's
- * declared configFields, so a new module type appears here automatically.
+ * Module creation, for any member of the course. The options form is built from
+ * each module's declared configFields, so a new module type appears here
+ * automatically.
+ *
+ * `canTeach` only changes the wording: whether the result is private or shared
+ * is decided on the server from the caller's access, never from this prop.
  */
 export function CreateModulePanel({
   courseId,
+  canTeach,
   documents,
   modules,
 }: {
   courseId: string;
+  canTeach: boolean;
   documents: { id: string; title: string; chunkCount: number }[];
   modules: ModuleOption[];
 }) {
@@ -33,14 +39,20 @@ export function CreateModulePanel({
   const [selectedKey, setSelectedKey] = useState(modules[0]?.key ?? "");
   const selected = modules.find((m) => m.key === selectedKey) ?? modules[0];
 
+  const heading = canTeach ? "Create class material" : "Create your own study material";
+  const visibilityNote = canTeach
+    ? "Everyone in the course will be able to use this."
+    : "Only you will see this. Your teacher can view it too.";
+
   if (documents.length === 0) {
     return (
       <section>
-        <h2 className="mb-4 text-lg font-medium">Create a module</h2>
+        <h2 className="mb-4 text-lg font-medium">{heading}</h2>
         <Card>
           <p className="text-sm text-neutral-500">
-            Process at least one source file first — modules are generated from the
-            knowledge base, not from raw uploads.
+            {canTeach
+              ? "Process at least one source file first — modules are generated from the knowledge base, not from raw uploads."
+              : "Your teacher has not added any course material yet. Once they have, you can generate flashcards and quizzes from it here."}
           </p>
         </Card>
       </section>
@@ -49,7 +61,10 @@ export function CreateModulePanel({
 
   return (
     <section>
-      <h2 className="mb-4 text-lg font-medium">Create a module</h2>
+      <div className="mb-4">
+        <h2 className="text-lg font-medium">{heading}</h2>
+        <p className="text-xs text-neutral-500">{visibilityNote}</p>
+      </div>
       <Card>
         <form action={formAction} className="space-y-5">
           <div>
@@ -82,7 +97,7 @@ export function CreateModulePanel({
           </div>
 
           <div>
-            <Label>Source documents</Label>
+            <Label>Generate from</Label>
             <div className="space-y-1.5">
               {documents.map((doc, i) => (
                 <label key={doc.id} className="flex items-center gap-2 text-sm">
