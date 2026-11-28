@@ -6,7 +6,48 @@ and pluggable **learning modules** (flashcards, quiz).
 
 The architecture plan lives in [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
 
-## Quick start
+## Run it with Docker
+
+Everything — Postgres with `pgvector`, migrations and the app — comes up with
+one command. Nothing but Docker is required on the host.
+
+```bash
+docker compose up --build -d
+```
+
+```bash
+docker compose run --rm seed
+```
+
+Open http://localhost:3000.
+
+Compose runs three things: `db` (Postgres 17 + pgvector), `migrate` (a one-shot
+job that applies pending migrations and exits — the app waits for it to finish
+successfully), and `app` (the Next.js standalone server). `seed` is an opt-in
+job behind the `tools` profile that loads the demo users and course.
+
+```bash
+docker compose logs -f app
+```
+
+```bash
+docker compose down
+```
+
+Add `-v` to `down` to drop the database and uploaded files as well.
+
+Uploads live in the `storage` volume, shared between `app` and `seed`, so they
+survive image rebuilds. Postgres is published on host port **5433** so it does
+not collide with a local Postgres; the app reaches it as `db:5432` inside the
+compose network.
+
+Override any of these when starting the stack:
+
+```bash
+OPENAI_API_KEY=sk-... MOCK_AI=0 AUTH_SECRET=$(openssl rand -base64 32) docker compose up -d
+```
+
+## Run it locally (without Docker for the app)
 
 ```bash
 npm install
@@ -17,7 +58,7 @@ cp .env.example .env
 ```
 
 ```bash
-npm run db:up
+docker compose up -d db
 ```
 
 ```bash
@@ -32,7 +73,9 @@ npm run db:seed
 npm run dev
 ```
 
-Open http://localhost:3000. Seeded accounts (password `password123`):
+## Accounts
+
+Seeded accounts (password `password123`):
 
 | Email | Role |
 |---|---|
@@ -40,9 +83,6 @@ Open http://localhost:3000. Seeded accounts (password `password123`):
 | `teacher@example.com` | TEACHER — owns "Introduction to Biology" |
 | `student@example.com` | STUDENT — enrolled |
 | `student2@example.com` | STUDENT — enrolled |
-
-Postgres runs in Docker on **port 5433** (so it will not collide with a local
-Postgres on 5432). `pgvector` comes with the image.
 
 ### AI configuration
 
@@ -95,6 +135,8 @@ modules/
   flashcards/          schema, generate, Renderer, module
   quiz/                ditto
 scripts/e2e-check.ts   headless end-to-end check against the real database
+Dockerfile             deps -> build -> migrator / runner (standalone)
+docker-compose.yml     db + migrate job + app + opt-in seed job
 tests/                 chunker, parsers, module contract
 ```
 
@@ -121,6 +163,12 @@ and checked per course by `requireCourseAccess(courseId, "view" | "teach")`:
 
 A `TEACHER` has no rights over another teacher's course. Every server action and
 route handler opens with a guard call.
+
+The JWT is trusted for identity only. `getSessionUser()` re-reads the user row
+on every guarded request, so deleting or demoting a user takes effect on their
+next request. Auth.js v5 cannot revoke a JWT it has already issued — returning
+`null` from the `jwt` callback does *not* invalidate the session, which was
+verified rather than assumed — so the guard layer has to enforce it.
 
 ### The OpenAI connector
 
@@ -170,6 +218,11 @@ The e2e check needs a seeded database and exercises ingest, idempotent
 re-ingest, embedding presence, vector search, module generation for every
 registered module, regeneration versioning, and progress validation.
 
+To check that a revoked account really loses access, sign in, delete the user
+(`docker compose exec db psql -U postgres -d nazov_random -c 'DELETE FROM
+"User" WHERE email=...'`) and reload: the session must redirect to `/sign-in`,
+not render the dashboard.
+
 ## Known gaps
 
 - **Ingestion runs inline.** A large file can exceed a serverless request
@@ -183,3 +236,8 @@ registered module, regeneration versioning, and progress validation.
   on the course page, but there is no breakdown view.
 - `npm audit` flags a ReDoS advisory in `effect`, a transitive dependency of the
   **Prisma CLI** (dev-only, not in the runtime bundle).
+- The `migrate`/`seed` image carries the full `node_modules` (~1.1 GB) because
+  the Prisma CLI and `tsx` have real dependency trees. Only the runtime image
+  (~400 MB, standalone output) is what gets deployed and scaled.
+- `AUTH_SECRET` defaults to a throwaway value in compose. Set a real one
+  (`openssl rand -base64 32`) for anything beyond a local demo.

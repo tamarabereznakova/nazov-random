@@ -14,6 +14,11 @@ export const credentialsSchema = z.object({
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
   secret: env.AUTH_SECRET,
+  // Outside dev, Auth.js rejects requests whose Host header it was not told to
+  // trust, which breaks any containerised or proxied deployment. Next already
+  // terminates the request, so the host it reports is the one to honour. Set
+  // AUTH_URL when running behind a proxy that rewrites the host.
+  trustHost: true,
   // JWT sessions: the role travels in the token, so guards do not hit the
   // database on every request. The adapter is still used for user records.
   session: { strategy: "jwt" },
@@ -41,17 +46,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    // The token carries identity only. It is never the authority on whether
+    // the account still exists or what role it has: both are re-read from the
+    // database by getSessionUser() in lib/auth/guards.ts, so deleting or
+    // demoting a user takes effect on their very next request rather than
+    // whenever their JWT happens to expire.
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id as string;
         token.role = user.role;
-      } else if (token.id) {
-        // keep the role fresh if an admin changed it mid-session
-        const current = await prisma.user.findUnique({
-          where: { id: token.id },
-          select: { role: true },
-        });
-        if (current) token.role = current.role;
       }
       return token;
     },

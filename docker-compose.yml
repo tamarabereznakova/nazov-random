@@ -8,9 +8,79 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: nazov_random
     ports:
+      # 5433 on the host so it does not collide with a local Postgres
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nazov_random"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: applies pending migrations, then exits. The app waits for it.
+  migrate:
+    build:
+      context: .
+      target: migrator
+    image: nazov-random-migrate
+    container_name: nazov-random-migrate
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      target: runner
+    image: nazov-random-app
+    container_name: nazov-random-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      # inside the compose network the database is reachable as db:5432
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-secret-change-me}
+      # set only when behind a proxy that rewrites the Host header
+      AUTH_URL: ${AUTH_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4o-mini}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      # no key, or MOCK_AI=1 -> deterministic offline fixtures
+      MOCK_AI: ${MOCK_AI:-0}
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: /app/storage
+    ports:
+      - "3000:3000"
+    volumes:
+      - storage:/app/storage
+
+  # Opt-in demo data: docker compose run --rm seed
+  seed:
+    build:
+      context: .
+      target: migrator
+    image: nazov-random-migrate
+    container_name: nazov-random-seed
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
+      STORAGE_LOCAL_DIR: /app/storage
+    volumes:
+      - storage:/app/storage
+    command: ["npx", "tsx", "prisma/seed.ts"]
+    profiles: ["tools"]
+    restart: "no"
 
 volumes:
   pgdata:
+  storage:

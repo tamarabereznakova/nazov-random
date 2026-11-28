@@ -26,16 +26,26 @@ export class UnauthenticatedError extends Error {
   }
 }
 
-/** Current user, or null. */
+/**
+ * Current user, or null.
+ *
+ * The JWT is trusted for identity and nothing else: the row is re-read so a
+ * deleted account loses access immediately and a role change by an admin takes
+ * effect on the next request. Auth.js v5 offers no way to revoke a JWT it has
+ * already issued — returning null from the jwt callback does not invalidate
+ * the session (verified) — so this is the boundary that has to enforce it.
+ */
 export async function getSessionUser(): Promise<SessionUser | null> {
   const session = await auth();
   if (!session?.user?.id) return null;
-  return {
-    id: session.user.id,
-    email: session.user.email ?? "",
-    name: session.user.name ?? null,
-    role: session.user.role,
-  };
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { id: true, email: true, name: true, role: true },
+  });
+  if (!user) return null;
+
+  return { id: user.id, email: user.email, name: user.name, role: user.role };
 }
 
 /**

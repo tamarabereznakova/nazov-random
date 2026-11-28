@@ -1,0 +1,87 @@
+# syntax=docker/dockerfile:1
+
+# ---------------------------------------------------------------- deps
+FROM node:24-slim AS deps
+WORKDIR /app
+
+# openssl is required by Prisma's query engine
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+# postinstall runs `prisma generate`, so the schema must be in place first
+RUN npm ci
+
+# ---------------------------------------------------------------- build
+FROM node:24-slim AS builder
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+
+# The build only type-checks and compiles; it never connects to the database.
+# These are placeholders so lib/env.ts validation passes at build time.
+ENV DATABASE_URL="postgresql://placeholder:placeholder@localhost:5432/placeholder"
+ENV AUTH_SECRET="build-time-placeholder"
+ENV NEXT_TELEMETRY_DISABLED=1
+
+RUN npx prisma generate && npx next build
+
+# ---------------------------------------------------------------- migrator
+# Schema changes and seeding run as a one-shot job, not on app start. This
+# stage keeps the full node_modules because the Prisma CLI and tsx have real
+# dependency trees — cherry-picking packages into the runtime image does not
+# work, and the runtime image should not carry a CLI it never uses.
+FROM node:24-slim AS migrator
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production
+ENV STORAGE_LOCAL_DIR=/app/storage
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
+COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/lib ./lib
+
+RUN mkdir -p /app/storage
+
+# `migrate deploy` is a no-op when the database is already up to date
+CMD ["npx", "prisma", "migrate", "deploy"]
+
+# ---------------------------------------------------------------- runtime
+FROM node:24-slim AS runner
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+ENV STORAGE_LOCAL_DIR=/app/storage
+
+RUN groupadd --system --gid 1001 nodejs \
+  && useradd --system --uid 1001 --gid nodejs nextjs
+
+# standalone output carries its own minimal node_modules — no npm install here
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+
+# uploaded source files live here; the compose volume keeps them across rebuilds
+RUN mkdir -p /app/storage && chown nextjs:nodejs /app/storage
+VOLUME ["/app/storage"]
+
+USER nextjs
+EXPOSE 3000
+
+CMD ["node", "server.js"]
