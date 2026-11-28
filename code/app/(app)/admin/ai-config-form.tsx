@@ -57,7 +57,14 @@ export function AiConfigForm({
           </Badge>
         )}
         {settings.verifiedDimensions !== null && (
-          <Badge tone={settings.verifiedDimensions === 1536 ? "blue" : "red"}>
+          <Badge
+            tone={
+              settings.columnDimensions === null ||
+              settings.verifiedDimensions === settings.columnDimensions
+                ? "blue"
+                : "red"
+            }
+          >
             {settings.verifiedDimensions} dims
           </Badge>
         )}
@@ -112,6 +119,7 @@ export function AiConfigForm({
             defaultValue={settings.chatModel}
             placeholder={settings.envDefaults.chatModel}
             options={models.chat}
+            known={models.all}
             emptyHint={
               settings.effectiveMocked
                 ? "Save a key to load the provider's models."
@@ -124,7 +132,12 @@ export function AiConfigForm({
             defaultValue={settings.embeddingModel}
             placeholder={settings.envDefaults.embeddingModel}
             options={models.embedding}
-            help="Must return 1536 dimensions to match the database column."
+            known={models.all}
+            help={
+              settings.columnDimensions
+                ? `Must return ${settings.columnDimensions} dimensions to match the database column.`
+                : "Must match the database column's width."
+            }
             emptyHint={
               settings.effectiveMocked
                 ? "Save a key to load the provider's models."
@@ -256,6 +269,7 @@ function ModelField({
   defaultValue,
   placeholder,
   options,
+  known,
   help,
   emptyHint,
 }: {
@@ -264,10 +278,16 @@ function ModelField({
   defaultValue: string;
   placeholder: string;
   options: string[];
+  /** Everything the provider listed, used to spot a model it does not serve. */
+  known: string[];
   help?: string;
   emptyHint: string;
 }) {
   const listId = `${id}-options`;
+  // Only meaningful once the provider returned a list. An untouched default
+  // like "text-embedding-3-small" is the classic case: it looks configured, but
+  // a provider that serves different model names rejects it.
+  const notOffered = known.length > 0 && defaultValue !== "" && !known.includes(defaultValue);
 
   return (
     <div>
@@ -287,6 +307,12 @@ function ModelField({
             <option key={model} value={model} />
           ))}
         </datalist>
+      )}
+      {notOffered && (
+        <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+          &quot;{defaultValue}&quot; is not offered by this provider. Pick one from the
+          list.
+        </p>
       )}
       <p className="mt-1 text-xs text-neutral-500">
         {help ? `${help} ` : ""}

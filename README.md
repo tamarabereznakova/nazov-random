@@ -114,9 +114,23 @@ AES-256-GCM before it is stored and is never sent back to the page — rotating
 `AUTH_SECRET` therefore invalidates it, and the page asks for it again.
 
 **Test connection** makes one chat and one embedding call and records the
-embedding width. That check matters: the vector column is fixed at 1536
-dimensions, so a model like `text-embedding-3-large` (3072) would otherwise
-only fail part-way through an ingest with an opaque Postgres error.
+embedding width. That check matters: the vector column has a fixed width, so a
+model that returns a different number of dimensions would otherwise only fail
+part-way through an ingest with an opaque Postgres error.
+
+**The embedding width is read from the database**, not hard-coded: the column is
+currently `vector(1024)`, which fits `bge-m3` (the model on the hackathon
+provider). To use a model of another width, add a migration that changes the
+column and rebuilds the HNSW index, then re-process every source file.
+`prisma migrate dev` cannot generate that migration (it does not diff `Unsupported`
+columns), so it has to be written by hand — see
+`prisma/migrations/*_embedding_width_1024/` for the pattern, including why the
+existing vectors are cleared and the index is recreated. Note that pgvector can
+only index a `vector` column up to 2,000 dimensions, which rules out
+`qwen3-embedding-4b` (2,560) unless the column becomes `halfvec`.
+
+After a width migration, chunks keep their text but lose their vectors: search
+returns nothing for them until each source file is **Re-process**ed.
 
 Without an API key from either source, or with mock mode on, every model call
 is served from deterministic offline fixtures — the whole app is demoable with no network and
@@ -178,7 +192,7 @@ tests/                 chunker, parsers, module contract
 
 - **Input data** (`SourceFile`) — the bytes exactly as uploaded, immutable truth.
 - **Knowledge** (`KnowledgeDocument`, `KnowledgeChunk`, `Concept`) — the AI-derived
-  layer: cleaned text, heading-aware chunks, 1536-dim embeddings, extracted
+  layer: cleaned text, heading-aware chunks, embeddings (1024-dim), extracted
   concepts. Entirely rebuildable.
 
 Re-running ingestion with a better prompt or model never requires re-uploading.
@@ -276,6 +290,12 @@ npm run typecheck
 ```bash
 MOCK_AI=1 npx tsx scripts/e2e-check.ts
 ```
+
+**Settings saved on the Administration page take precedence over `MOCK_AI`.** If an
+admin has stored a provider key and left mock mode off, `MOCK_AI=1` does not force
+offline fixtures, and the e2e check below would make real, billable calls (and its
+exact-count assertions are written for the deterministic mock). Tick *Mock mode* on
+the admin page, or remove the stored key, before running it.
 
 The e2e check needs a seeded database and exercises ingest, idempotent
 re-ingest, embedding presence, vector search, module generation for every
