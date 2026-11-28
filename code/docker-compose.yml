@@ -22,14 +22,15 @@ services:
       timeout: 3s
       retries: 20
 
-  # One-shot: applies pending migrations (`prisma migrate deploy`), then
-  # exits; the app waits for it. Deploy, not dev, on every start: `migrate
-  # dev` cannot express the hand-made HNSW vector index, so it writes and
-  # applies a migration that DROPS it (that is how 20261128195607_topic_mastery
-  # lost it) — every vector search then becomes a sequential scan.
+  # One-shot migration job: applies pending migrations (`migrate deploy`, the
+  # entrypoint's default) and exits; the app waits for it. Never prompts or
+  # resets, so `docker compose up` is safe in CI. Not `migrate dev`: it cannot
+  # express the hand-made HNSW vector index, so it writes a migration that
+  # DROPS it (that is how 20261128195607_topic_mastery lost it) and every
+  # vector search becomes a sequential scan.
   #
-  # To generate a migration after editing schema.prisma (the bind-mount below
-  # writes it back into the repo):
+  # To generate a migration after editing schema.prisma (needs a TTY; the
+  # bind-mount below writes it back into the repo):
   #   docker compose run --rm migrate migrate dev --name <what_changed>
   # then delete the `DROP INDEX "KnowledgeChunk_embedding_hnsw_idx"` it emits.
   migrate:
@@ -43,10 +44,6 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
-      # used as `--name` when a new migration is generated; ignored otherwise
-      MIGRATION_NAME: ${MIGRATION_NAME:-}
-    # passed through the image's entrypoint to `npx prisma migrate deploy`
-    command: ["migrate", "deploy"]
     volumes:
       # write generated migrations back into the repo
       - ./prisma:/app/prisma
@@ -68,7 +65,7 @@ services:
     image: nazov-random-migrate
     container_name: nazov-random-storage-init
     user: "0:0"
-    # shares the migrate image; without this its migrate-dev entrypoint would
+    # shares the migrate image; without this its Prisma entrypoint would
     # receive "chown …" as Prisma arguments, fail, and the app would never start
     entrypoint: []
     command: ["chown", "-R", "1001:1001", "/app/storage"]
@@ -130,7 +127,7 @@ services:
       STORAGE_LOCAL_DIR: /app/storage
     volumes:
       - storage:/app/storage
-    # share the migrate image; drop its migrate-dev entrypoint
+    # share the migrate image; drop its Prisma entrypoint
     entrypoint: []
     command: ["npx", "tsx", "prisma/seed.ts"]
     profiles: ["tools"]

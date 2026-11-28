@@ -32,11 +32,17 @@ export async function generateWeakspots(
     .sort((a, b) => a.mastery - b.mastery)
     .slice(0, config.maxTopics);
 
-  // ChunkHits carry no conceptId, so each weak topic is grounded by searching
-  // for it by name; the merged hits are the practice material.
-  const searched = await Promise.all(
+  // ChunkHits carry no conceptId, so each weak topic is normally grounded by
+  // searching for it by name; the merged hits are the practice material.
+  let searched = await Promise.all(
     weakest.map((topic) => ctx.search(topic.name, 4)),
   );
+  if (searched.every((hits) => hits.length === 0)) {
+    // Vector search returns nothing when chunks have no embeddings yet (for
+    // example right after a re-embedding migration). Spread across the
+    // documents instead of failing, like the explainer does.
+    searched = [await ctx.sample(weakest.length * 4)];
+  }
   const seenIds = new Set<string>();
   const chunks = searched.flat().filter((chunk) => {
     if (seenIds.has(chunk.id)) return false;
@@ -46,9 +52,19 @@ export async function generateWeakspots(
 
   // The narrowed context hands the delegated generator only the weak topics
   // and their material, so the practice is about exactly what is shown above.
+  // The search override keeps flashcards' focus-driven retrieval on the
+  // pre-grounded chunks instead of a raw vector search that would bypass the
+  // weak-topic grounding (and return nothing when embeddings are missing).
+  const focusHint = weakest
+    .map((topic) => topic.name)
+    .join(", ")
+    .slice(0, 300)
+    .trim();
+
   const topicCtx: GenerateContext = {
     ...ctx,
     concepts: async () => weakest,
+    search: async (_query, limit) => chunks.slice(0, limit ?? chunks.length),
     sample: async (maxChunks?: number) =>
       maxChunks === undefined ? chunks : chunks.slice(0, maxChunks),
   };
@@ -65,6 +81,7 @@ export async function generateWeakspots(
       : await generateFlashcards(topicCtx, {
           count: clamp(weakest.length * 4, 3, 60),
           difficulty: "mixed",
+          focus: focusHint,
         });
 
   return {

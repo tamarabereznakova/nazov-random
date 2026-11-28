@@ -51,12 +51,12 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/lib ./lib
 
-# With no arguments the entrypoint runs `prisma migrate dev` (generates
-# missing migrations from schema.prisma and applies them); with arguments it
-# runs `npx prisma <args>`. docker-compose.yml passes `migrate deploy`, so a
-# normal start only applies migrations — see the note there on why `migrate
-# dev` must not run on every start. The compose file bind-mounts the repo's
-# prisma/ folder over /app/prisma so generated migration SQL lands on the host.
+# With no arguments the entrypoint runs `prisma migrate deploy` (applies
+# pending migrations and exits); with arguments it runs `npx prisma <args>`,
+# e.g. `migrate dev --name x` to generate a migration. prisma/entrypoint.sh
+# and docker-compose.yml explain why `migrate dev` is not the default. The
+# compose file bind-mounts the repo's prisma/ folder over /app/prisma so
+# generated migration SQL lands on the host.
 COPY prisma/entrypoint.sh /usr/local/bin/migrate-entrypoint
 # A Windows checkout can give the script CRLF line endings, and then Linux
 # cannot run it ("/bin/sh^M: not found"). Strip them, whatever git did.
@@ -73,8 +73,8 @@ RUN groupadd --system --gid 1001 nodejs \
   && mkdir -p /app/storage \
   && chown nextjs:nodejs /app/storage
 
-# No CMD: with the entrypoint, "no arguments" means the dev flow
-# (prisma migrate dev). Pass arguments explicitly for anything else.
+# No CMD: with the entrypoint, "no arguments" means `prisma migrate deploy`.
+# Pass arguments explicitly for anything else.
 
 # ---------------------------------------------------------------- runtime
 FROM node:24-slim AS runner
