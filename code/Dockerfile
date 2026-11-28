@@ -51,10 +51,19 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/lib ./lib
 
+# Dev-friendly default: runs `prisma migrate dev` (generates missing
+# migrations from schema.prisma and applies them). The compose file
+# bind-mounts the repo's prisma/ folder over /app/prisma so generated
+# migration SQL lands back on the host. Override per command, e.g.
+# `docker compose run --rm migrate migrate deploy` for prod-style deploy.
+COPY prisma/entrypoint.sh /usr/local/bin/migrate-entrypoint
+RUN chmod +x /usr/local/bin/migrate-entrypoint
+ENTRYPOINT ["/usr/local/bin/migrate-entrypoint"]
+
 RUN mkdir -p /app/storage
 
-# `migrate deploy` is a no-op when the database is already up to date
-CMD ["npx", "prisma", "migrate", "deploy"]
+# No CMD: with the entrypoint, "no arguments" means the dev flow
+# (prisma migrate dev). Pass arguments explicitly for anything else.
 
 # ---------------------------------------------------------------- runtime
 FROM node:24-slim AS runner
