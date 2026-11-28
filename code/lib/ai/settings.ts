@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
+import { embeddingColumnDimensions } from "./dimensions";
 import { SecretDecryptError, decryptSecret } from "./secret";
 
 /**
@@ -95,6 +96,8 @@ export interface AiSettingsView {
   mockMode: boolean;
   effectiveMocked: boolean;
   verifiedDimensions: number | null;
+  /** Width of the database's embedding column; embedding models must match it. */
+  columnDimensions: number | null;
   verifiedAt: string | null;
   updatedAt: string | null;
   updatedBy: string | null;
@@ -103,12 +106,13 @@ export interface AiSettingsView {
 }
 
 export async function getAiSettingsView(): Promise<AiSettingsView> {
-  const [row, resolved] = await Promise.all([
+  const [row, resolved, columnDimensions] = await Promise.all([
     prisma.aiConfig.findUnique({
       where: { id: CONFIG_ID },
       include: { updatedBy: { select: { name: true, email: true } } },
     }),
     getAiSettings(),
+    embeddingColumnDimensions(),
   ]);
 
   return {
@@ -121,6 +125,7 @@ export async function getAiSettingsView(): Promise<AiSettingsView> {
     mockMode: row?.mockMode ?? env.MOCK_AI,
     effectiveMocked: resolved.mocked,
     verifiedDimensions: row?.verifiedDimensions ?? null,
+    columnDimensions,
     verifiedAt: row?.verifiedAt?.toISOString() ?? null,
     updatedAt: row?.updatedAt?.toISOString() ?? null,
     updatedBy: row?.updatedBy?.name ?? row?.updatedBy?.email ?? null,

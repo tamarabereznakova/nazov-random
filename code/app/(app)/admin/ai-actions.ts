@@ -5,8 +5,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/guards";
-import { EMBEDDING_DIMENSIONS } from "@/lib/env";
 import { ai, AiError, invalidateModelCatalog } from "@/lib/ai/client";
+import { embeddingColumnDimensions } from "@/lib/ai/dimensions";
 import { encryptSecret, keyHint } from "@/lib/ai/secret";
 import { CONFIG_ID, getAiSettings, invalidateAiSettings } from "@/lib/ai/settings";
 
@@ -128,7 +128,7 @@ export async function refreshModelsAction(): Promise<AiConfigState> {
 /**
  * Makes two real calls — one chat, one embedding — and records the embedding
  * width. The width is the point: the vector column is fixed at
- * EMBEDDING_DIMENSIONS, so a mismatched model would otherwise only fail
+ * the database's embedding column, so a mismatched model would otherwise only fail
  * halfway through an ingest, with an opaque Postgres error.
  */
 export async function testAiConfigAction(): Promise<AiConfigState> {
@@ -165,9 +165,10 @@ export async function testAiConfigAction(): Promise<AiConfigState> {
     invalidateAiSettings();
     revalidatePath("/admin");
 
-    if (dimensions !== EMBEDDING_DIMENSIONS) {
+    const columnDims = await embeddingColumnDimensions();
+    if (columnDims !== null && dimensions !== columnDims) {
       return {
-        error: `Chat works, but "${settings.embeddingModel}" returns ${dimensions} dimensions and the database column is vector(${EMBEDDING_DIMENSIONS}). Ingestion will fail until you choose a ${EMBEDDING_DIMENSIONS}-dimension model.`,
+        error: `Chat works, but "${settings.embeddingModel}" returns ${dimensions} dimensions and the database column is vector(${columnDims}). Ingestion will fail until you choose a ${columnDims}-dimension model, or migrate the column and re-process the documents.`,
       };
     }
 
@@ -182,6 +183,40 @@ export async function testAiConfigAction(): Promise<AiConfigState> {
         : err instanceof Error
           ? err.message
           : String(err);
-    return { error: `Connection failed. ${detail}` };
+    return { error: `Connection failed. ${detail}${await modelHint(settings)}` };
+  }
+}
+
+/**
+ * When a call fails, say whether the configured model is one the provider
+ * actually offers. The usual cause is an embedding model left at the default
+ * ("text-embedding-3-small") on a provider that serves different names, and the
+ * provider's own message only says the name is invalid.
+ */
+async function modelHint(settings: {
+  chatModel: string;
+  embeddingModel: string;
+}): Promise<string> {
+  try {
+    const catalog = await ai.models({ refresh: true });
+    if (catalog.all.length === 0) return "";
+
+    const parts: string[] = [];
+    if (!catalog.all.includes(settings.embeddingModel)) {
+      const choices = (catalog.embedding.length ? catalog.embedding : catalog.all).slice(0, 8);
+      parts.push(
+        `The embedding model "${settings.embeddingModel}" is not offered by this provider. Choose one from the list on this page (for example: ${choices.join(", ")}).`,
+      );
+    }
+    if (!catalog.all.includes(settings.chatModel)) {
+      parts.push(
+        `The chat model "${settings.chatModel}" is not offered by this provider either.`,
+      );
+    }
+    return parts.length ? ` ${parts.join(" ")}` : "";
+  } catch {
+    // listing models can fail for the same reason the call did; the hint is a
+    // bonus, so never let it replace the real error
+    return "";
   }
 }

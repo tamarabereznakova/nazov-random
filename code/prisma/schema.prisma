@@ -186,7 +186,7 @@ model KnowledgeChunk {
   tokenCount  Int
   headingPath String[]
   // pgvector column — written and queried with raw SQL (Prisma cannot bind vectors)
-  embedding   Unsupported("vector(1536)")?
+  embedding   Unsupported("vector(1024)")?
 
   document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
@@ -302,7 +302,7 @@ model AiConfig {
   mockMode Boolean @default(false)
 
   /// Dimension the embedding model was last verified to return. Compared with
-  /// EMBEDDING_DIMENSIONS before a save is accepted, because a mismatch breaks
+  /// the embedding column's width before a save is accepted, because a mismatch breaks
   /// every insert into KnowledgeChunk.embedding.
   verifiedDimensions Int?
   verifiedAt         DateTime?

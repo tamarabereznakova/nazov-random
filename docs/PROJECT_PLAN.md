@@ -75,7 +75,7 @@ Input data database:
 Knowledge database:
 
 - `KnowledgeDocument` — one per successfully processed `SourceFile`; `title`, `summary`, `language`, `extractedAt`, `pipelineVersion`, `model` (so we know what produced it)
-- `KnowledgeChunk` — `documentId`, `ordinal`, `content`, `tokenCount`, `headingPath` (e.g. `["Chapter 2","Photosynthesis"]`), `embedding Unsupported("vector(1536)")`
+- `KnowledgeChunk` — `documentId`, `ordinal`, `content`, `tokenCount`, `headingPath` (e.g. `["Chapter 2","Photosynthesis"]`), `embedding Unsupported("vector(1536)")` *(now `vector(1024)` for `bge-m3`, and read from the database at runtime — see the README)*
 - `Concept` — `documentId`, `name`, `definition`, `importance` — the AI-extracted concept list that module generators use as their primary input
 - HNSW/IVFFlat index on `KnowledgeChunk.embedding` via raw SQL in a migration (Prisma cannot express it)
 

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { EMBEDDING_DIMENSIONS } from "@/lib/env";
 
 /**
  * Deterministic offline stand-ins for model calls. Used when MOCK_AI=1 or no
@@ -9,11 +8,11 @@ import { EMBEDDING_DIMENSIONS } from "@/lib/env";
 /** Stable pseudo-embedding derived from the text's hash. Same text -> same
  *  vector, similar text -> unrelated vector (good enough to exercise the
  *  query path, not to produce meaningful rankings). */
-export function mockEmbedding(text: string): number[] {
+export function mockEmbedding(text: string, dimensions: number): number[] {
   const seedBytes = createHash("sha256").update(text).digest();
-  const out = new Array<number>(EMBEDDING_DIMENSIONS);
+  const out = new Array<number>(dimensions);
   let state = seedBytes.readUInt32BE(0) || 1;
-  for (let i = 0; i < EMBEDDING_DIMENSIONS; i++) {
+  for (let i = 0; i < dimensions; i++) {
     // xorshift32 — cheap, deterministic, no dependencies
     state ^= state << 13;
     state ^= state >>> 17;

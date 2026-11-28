@@ -32,6 +32,3 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
-
-/** Embedding dimension — must match the vector(n) column in schema.prisma. */
-export const EMBEDDING_DIMENSIONS = 1536;

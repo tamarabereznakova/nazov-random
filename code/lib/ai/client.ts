@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { EMBEDDING_DIMENSIONS } from "@/lib/env";
 import { getAiSettings, type ResolvedAiSettings } from "./settings";
+import { FALLBACK_EMBEDDING_DIMENSIONS, embeddingColumnDimensions } from "./dimensions";
 import { mockChat, mockEmbedding, type MockHint } from "./mock";
 import { classifyModels, type ModelCatalog } from "./catalog";
 
@@ -58,7 +58,9 @@ const RETRYABLE_STATUS = new Set([408, 409, 429, 500, 502, 503, 504]);
 
 async function withRetry<T>(label: string, fn: () => Promise<T>, attempts = 4): Promise<T> {
   let lastError: unknown;
+  let made = 0;
   for (let attempt = 1; attempt <= attempts; attempt++) {
+    made = attempt;
     try {
       return await fn();
     } catch (err) {
@@ -70,7 +72,13 @@ async function withRetry<T>(label: string, fn: () => Promise<T>, attempts = 4): 
       await new Promise((r) => setTimeout(r, backoffMs));
     }
   }
-  throw new AiError(`${label} failed after ${attempts} attempt(s)`, describe(lastError));
+  // report what actually happened: a non-retryable error (a 400, say) stops on
+  // the first try, and saying "after 4 attempts" there sends people looking for
+  // a flaky network instead of a bad request
+  throw new AiError(
+    `${label} failed after ${made} attempt${made === 1 ? "" : "s"}`,
+    describe(lastError),
+  );
 }
 
 /** Provider errors can carry the request body; keep only what is safe to log. */
@@ -212,7 +220,10 @@ export const ai = {
   async embed(texts: string[]): Promise<number[][]> {
     if (texts.length === 0) return [];
     const settings = await getAiSettings();
-    if (settings.mocked) return texts.map(mockEmbedding);
+    const columnDims = await embeddingColumnDimensions();
+    if (settings.mocked) {
+      return texts.map((t) => mockEmbedding(t, columnDims ?? FALLBACK_EMBEDDING_DIMENSIONS));
+    }
 
     const BATCH = 64;
     const out: number[][] = [];
@@ -229,11 +240,12 @@ export const ai = {
 
     // The vector column is a fixed width, so a model returning a different
     // dimension would fail at insert time with an opaque Postgres error.
-    // Fail here instead, naming the cause.
+    // Fail here instead, naming the cause. The width comes from the database
+    // itself, so this can never disagree with the column.
     const width = out[0]?.length;
-    if (width !== undefined && width !== EMBEDDING_DIMENSIONS) {
+    if (width !== undefined && columnDims !== null && width !== columnDims) {
       throw new AiError(
-        `Embedding model "${settings.embeddingModel}" returned ${width} dimensions, but the database column is vector(${EMBEDDING_DIMENSIONS}). Pick a model with ${EMBEDDING_DIMENSIONS} dimensions, or migrate the column and re-embed everything.`,
+        `Embedding model "${settings.embeddingModel}" returned ${width} dimensions, but the database column is vector(${columnDims}). Pick a model that returns ${columnDims} dimensions, or migrate the column and re-embed everything.`,
       );
     }
 
