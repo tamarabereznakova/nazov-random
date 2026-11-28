@@ -1,12 +1,20 @@
+# Dependencies and build output — unanchored on purpose, these never belong
+# to source at any depth.
 node_modules/
 .next/
 out/
-build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets
 .env
 .env.local
 .env*.local
-storage/
-*.tsbuildinfo
-next-env.d.ts
+
+# Uploaded source files (the local storage driver's root).
+# Anchored: a bare `storage/` also matches code/lib/storage/, which is the
+# storage ADAPTER's source and must be committed.
+/code/storage/
+
 .DS_Store
-coverage/
