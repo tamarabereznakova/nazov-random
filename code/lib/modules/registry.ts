@@ -1,6 +1,7 @@
 import { flashcardsModule } from "@/modules/flashcards/module";
 import { quizModule } from "@/modules/quiz/module";
 import type { LearningModule } from "./types";
+import { weakspotsModule } from "@/modules/weakspots/module";
 
 /**
  * Every available module, registered explicitly.
@@ -10,7 +11,12 @@ import type { LearningModule } from "./types";
  * here — nothing else in lib/ or app/ changes.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const MODULES: LearningModule<any, any, any>[] = [flashcardsModule, quizModule];
+const MODULES: LearningModule<any, any, any>[] = 
+[
+  flashcardsModule,
+  quizModule,
+  weakspotsModule,
+];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function listModules(): LearningModule<any, any, any>[] {
