@@ -1,0 +1,256 @@
+// AI Learning Platform — data model
+// Three concerns deliberately kept apart:
+//   1. identity & structure (User, Course, Enrollment)
+//   2. INPUT data database  (SourceFile) — raw uploads, immutable truth
+//   3. KNOWLEDGE database   (KnowledgeDocument/Chunk/Concept) — AI-derived, rebuildable
+//   4. modules              (ModuleInstance/Content/Progress)
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ---------------------------------------------------------------- identity
+
+enum Role {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  name           String?
+  hashedPassword String?
+  role           Role      @default(STUDENT)
+  image          String?
+  emailVerified  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  accounts        Account[]
+  sessions        Session[]
+  ownedCourses    Course[]         @relation("CourseOwner")
+  enrollments     Enrollment[]
+  uploads         SourceFile[]
+  moduleInstances ModuleInstance[] @relation("ModuleCreator")
+  progress        ModuleProgress[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------------------------------------------------------------- courses
+
+model Course {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  ownerId     String
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner           User             @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  enrollments     Enrollment[]
+  sourceFiles     SourceFile[]
+  moduleInstances ModuleInstance[]
+
+  @@index([ownerId])
+}
+
+enum CourseRole {
+  STUDENT
+  TEACHER
+}
+
+model Enrollment {
+  id        String     @id @default(cuid())
+  userId    String
+  courseId  String
+  role      CourseRole @default(STUDENT)
+  createdAt DateTime   @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([courseId])
+}
+
+// ------------------------------------------------- input data database
+
+enum SourceFileStatus {
+  UPLOADED
+  PARSING
+  PARSED
+  FAILED
+}
+
+model SourceFile {
+  id           String           @id @default(cuid())
+  courseId     String
+  uploaderId   String
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  checksum     String
+  status       SourceFileStatus @default(UPLOADED)
+  error        String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  course   Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  uploader User               @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  document KnowledgeDocument?
+
+  // the same bytes may legitimately be uploaded to two different courses
+  @@unique([courseId, checksum])
+  @@index([courseId])
+}
+
+// ------------------------------------------------- knowledge database
+
+model KnowledgeDocument {
+  id              String   @id @default(cuid())
+  sourceFileId    String   @unique
+  title           String
+  summary         String
+  language        String   @default("unknown")
+  pipelineVersion String
+  model           String
+  tokenCount      Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  sourceFile SourceFile       @relation(fields: [sourceFileId], references: [id], onDelete: Cascade)
+  chunks     KnowledgeChunk[]
+  concepts   Concept[]
+}
+
+model KnowledgeChunk {
+  id          String                      @id @default(cuid())
+  documentId  String
+  ordinal     Int
+  content     String
+  tokenCount  Int
+  headingPath String[]
+  // pgvector column — written and queried with raw SQL (Prisma cannot bind vectors)
+  embedding   Unsupported("vector(1536)")?
+
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, ordinal])
+  @@index([documentId])
+}
+
+model Concept {
+  id         String @id @default(cuid())
+  documentId String
+  name       String
+  definition String
+  importance Int    @default(3)
+
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+}
+
+// ---------------------------------------------------------------- modules
+
+enum ModuleStatus {
+  DRAFT
+  GENERATING
+  READY
+  FAILED
+}
+
+model ModuleInstance {
+  id                String       @id @default(cuid())
+  courseId          String
+  moduleType        String
+  title             String
+  config            Json
+  sourceDocumentIds String[]
+  createdById       String
+  status            ModuleStatus @default(DRAFT)
+  error             String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  course    Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy User             @relation("ModuleCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  contents  ModuleContent[]
+  progress  ModuleProgress[]
+
+  @@index([courseId])
+}
+
+model ModuleContent {
+  id               String   @id @default(cuid())
+  moduleInstanceId String
+  generation       Int
+  payload          Json
+  model            String
+  createdAt        DateTime @default(now())
+
+  moduleInstance ModuleInstance @relation(fields: [moduleInstanceId], references: [id], onDelete: Cascade)
+
+  @@unique([moduleInstanceId, generation])
+}
+
+model ModuleProgress {
+  id               String    @id @default(cuid())
+  moduleInstanceId String
+  userId           String
+  state            Json
+  score            Float?
+  completedAt      DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  moduleInstance ModuleInstance @relation(fields: [moduleInstanceId], references: [id], onDelete: Cascade)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([moduleInstanceId, userId])
+  @@index([userId])
+}

@@ -1,0 +1,95 @@
+import { Role } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { requireRole } from "@/lib/auth/guards";
+import { Card, PageHeader } from "@/components/ui";
+import { isMockAi } from "@/lib/env";
+import { PIPELINE_VERSION } from "@/lib/ai/models";
+import { listModules } from "@/lib/modules/registry";
+import { UsersTable } from "./users-table";
+import { CreateUserForm } from "./create-user-form";
+
+export default async function AdminPage() {
+  const admin = await requireRole(Role.ADMIN);
+
+  const [users, counts] = await Promise.all([
+    prisma.user.findMany({
+      orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+      include: {
+        _count: { select: { ownedCourses: true, enrollments: true, progress: true } },
+      },
+    }),
+    Promise.all([
+      prisma.course.count(),
+      prisma.sourceFile.count(),
+      prisma.knowledgeDocument.count(),
+      prisma.knowledgeChunk.count(),
+      prisma.moduleInstance.count(),
+    ]),
+  ]);
+
+  const [courses, files, documents, chunks, modules] = counts;
+
+  return (
+    <>
+      <PageHeader
+        title="Administration"
+        description="Users, roles and platform state."
+      />
+
+      <div className="mb-8 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        {[
+          ["Users", users.length],
+          ["Courses", courses],
+          ["Source files", files],
+          ["Documents", documents],
+          ["Chunks", chunks],
+          ["Modules", modules],
+        ].map(([label, value]) => (
+          <Card key={String(label)} className="p-4">
+            <p className="text-xs text-neutral-500">{label}</p>
+            <p className="mt-1 text-xl font-semibold">{value}</p>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="mb-8">
+        <h2 className="mb-3 font-medium">Pipeline</h2>
+        <dl className="grid gap-2 text-sm sm:grid-cols-2">
+          <div className="flex justify-between gap-4">
+            <dt className="text-neutral-500">Ingestion pipeline version</dt>
+            <dd>{PIPELINE_VERSION}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-neutral-500">AI mode</dt>
+            <dd>{isMockAi ? "mock (offline fixtures)" : "live OpenAI"}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-neutral-500">Registered module types</dt>
+            <dd>{listModules().map((m) => m.key).join(", ")}</dd>
+          </div>
+        </dl>
+      </Card>
+
+      <section className="mb-8">
+        <h2 className="mb-4 text-lg font-medium">Create user</h2>
+        <CreateUserForm />
+      </section>
+
+      <section>
+        <h2 className="mb-4 text-lg font-medium">Users</h2>
+        <UsersTable
+          currentUserId={admin.id}
+          users={users.map((u) => ({
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            role: u.role,
+            ownedCourses: u._count.ownedCourses,
+            enrollments: u._count.enrollments,
+            createdAt: u.createdAt.toISOString(),
+          }))}
+        />
+      </section>
+    </>
+  );
+}
