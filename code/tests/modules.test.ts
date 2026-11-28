@@ -187,21 +187,53 @@ describe("learning events", () => {
       { type: "card_reviewed", key: "card-1", repeat: "daily" },
     ]);
     expect(reviewAgain.map(xpShape)).toEqual(known.map(xpShape));
-    // ...but mastery hears the truth
-    expect(known[0].correct).toBe(true);
-    expect(reviewAgain[0].correct).toBe(false);
   });
 
-  it("a reviewed card names the concept it drills, for mastery", () => {
+  it("a reviewed card is mastery evidence for its concept — honestly", () => {
     const deckWithConcepts = {
       cards: [{ front: "q", back: "a", conceptName: "Calvin cycle", sourceChunkIds: [] }],
     };
-    const [event] = events({
+    const [knew] = events({
       previous: null,
       next: { lastIndex: 0, known: [0], unknown: [] },
       payload: deckWithConcepts,
     });
-    expect(event.conceptNames).toEqual(["Calvin cycle"]);
+    const [didNot] = events({
+      previous: null,
+      next: { lastIndex: 0, known: [], unknown: [0] },
+      payload: deckWithConcepts,
+    });
+    expect(knew.evidence).toEqual([{ conceptNames: ["Calvin cycle"], correct: true }]);
+    expect(didNot.evidence).toEqual([{ conceptNames: ["Calvin cycle"], correct: false }]);
+  });
+
+  it("a card without a concept says nothing about mastery", () => {
+    const [event] = events({
+      previous: null,
+      next: { lastIndex: 0, known: [0], unknown: [] },
+      payload: deck,
+    });
+    expect(event.evidence).toBeUndefined();
+  });
+
+  it("a submitted quiz is evidence per tagged question, right or wrong", () => {
+    const tagged = {
+      questions: [
+        { question: "q1", options: ["a", "b"], correctIndex: 0, conceptName: "RuBisCO", sourceChunkIds: [] },
+        { question: "q2", options: ["a", "b"], correctIndex: 1, conceptName: "Calvin cycle", sourceChunkIds: [] },
+        { question: "q3", options: ["a", "b"], correctIndex: 1, sourceChunkIds: [] },
+      ],
+    };
+    const [submitted] = quizModule.events!({
+      previous: { answers: { "0": 0, "1": 0, "2": 1 }, submitted: false },
+      next: { answers: { "0": 0, "1": 0, "2": 1 }, submitted: true },
+      payload: tagged,
+    });
+    // the untagged third question adds nothing; XP is still one event
+    expect(submitted.evidence).toEqual([
+      { conceptNames: ["RuBisCO"], correct: true },
+      { conceptNames: ["Calvin cycle"], correct: false },
+    ]);
   });
 
   it("'Start over' is not a review", () => {

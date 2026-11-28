@@ -24,14 +24,22 @@ export interface LearningEventDraft {
   /** 0–100, where the event has a score (a quiz). */
   score?: number;
   /**
-   * Evidence about understanding, for mastery tracking: which concepts the
-   * event was about (by id, or by name when only the name is known — a
-   * flashcard carries its concept's name), and how it went: `correct`, or
-   * else `score`. Events without concepts say nothing about mastery.
+   * What the event shows about understanding, for topic mastery (weak spots).
+   * A list, because one event can say several things: a submitted quiz has
+   * one item per question. Events without evidence say nothing about mastery.
    */
+  evidence?: ConceptEvidence[];
+}
+
+/** One piece of evidence about how well a learner knows some concepts. */
+export interface ConceptEvidence {
+  /** Which concepts — by id, or by name when only the name is known (a
+   *  flashcard or a quiz question carries its concept's name). */
   conceptIds?: string[];
   conceptNames?: string[];
+  /** How it went: right or wrong, or else a 0–100 score. */
   correct?: boolean;
+  score?: number;
 }
 
 /** A draft with its context filled in by the core. */
@@ -43,9 +51,7 @@ export interface LearningEvent {
   /** Idempotency key — unique per (userId, type). */
   refId: string;
   score?: number;
-  conceptIds?: string[];
-  conceptNames?: string[];
-  correct?: boolean;
+  evidence?: ConceptEvidence[];
   at: Date;
 }
 

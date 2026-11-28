@@ -94,12 +94,28 @@ export const quizModule = defineModule<QuizConfig, QuizPayload, QuizProgress, Qu
     };
   },
 
-  // Only the moment of submitting counts — not every answer click, and not a
-  // re-submit after "Try again" (the keys are once-only).
+  // Only the moment of submitting counts — not every answer click. XP is paid
+  // for the first submission only (the keys are once-only).
+  //
+  // Each question tagged with the concept it tests is a piece of mastery
+  // evidence, right or wrong. Only a submitted attempt counts: an answer
+  // changed mid-thought says nothing yet.
   events({ previous, next, payload }) {
     if (!next.submitted || previous?.submitted) return [];
     const score = scoreOf(next, payload);
-    const events: LearningEventDraft[] = [{ type: "quiz_submitted", key: "submitted", score }];
+    const evidence = payload.questions.flatMap((q, i) =>
+      q.conceptName
+        ? [{ conceptNames: [q.conceptName], correct: next.answers[String(i)] === q.correctIndex }]
+        : [],
+    );
+    const events: LearningEventDraft[] = [
+      {
+        type: "quiz_submitted",
+        key: "submitted",
+        score,
+        evidence: evidence.length > 0 ? evidence : undefined,
+      },
+    ];
     if (score >= 90) events.push({ type: "quiz_mastered", key: "mastered", score });
     return events;
   },

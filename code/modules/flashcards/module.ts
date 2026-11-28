@@ -86,9 +86,10 @@ export const flashcardsModule = defineModule<
         key: `card-${card}`,
         repeat: "daily",
         // evidence for topic mastery (weak spots): which concept the card
-        // drills, and whether the learner knew it. XP ignores both.
-        conceptNames: concept ? [concept] : undefined,
-        correct: next.known.includes(card),
+        // drills, and whether the learner knew it. XP ignores it.
+        evidence: concept
+          ? [{ conceptNames: [concept], correct: next.known.includes(card) }]
+          : undefined,
       });
     }
 

@@ -77,7 +77,29 @@ describe("weak spots", () => {
     expect(weakspotsModule.personal).toBe(true);
   });
 
-  it("counts a submitted practice quiz, as evidence about every weak topic", () => {
+  it("counts a submitted practice quiz per tagged question", () => {
+    const tagged: WeakspotsPayload = {
+      ...quizPractice,
+      practice: {
+        questions: [
+          { question: "q1", options: ["a", "b"], correctIndex: 1, conceptName: "Calvin cycle", sourceChunkIds: [] },
+          { question: "q2", options: ["a", "b"], correctIndex: 0, conceptName: "Limiting factors", sourceChunkIds: [] },
+        ],
+      },
+    };
+    const events = weakspotsModule.events!({
+      previous: { answers: { "0": 1, "1": 1 }, submitted: false },
+      next: { answers: { "0": 1, "1": 1 }, submitted: true },
+      payload: tagged,
+    });
+    const submitted = events.find((e) => e.type === "quiz_submitted");
+    expect(submitted?.evidence).toEqual([
+      { conceptNames: ["Calvin cycle"], correct: true },
+      { conceptNames: ["Limiting factors"], correct: false },
+    ]);
+  });
+
+  it("falls back to the score for all weak topics when questions are untagged", () => {
     const events = weakspotsModule.events!({
       previous: { answers: { "0": 1, "1": 0 }, submitted: false },
       next: { answers: { "0": 1, "1": 0 }, submitted: true },
@@ -85,7 +107,7 @@ describe("weak spots", () => {
     });
     const submitted = events.find((e) => e.type === "quiz_submitted");
     expect(submitted?.score).toBe(100);
-    expect(submitted?.conceptIds).toEqual(["c1", "c2"]);
+    expect(submitted?.evidence).toEqual([{ conceptIds: ["c1", "c2"], score: 100 }]);
   });
 
   it("reads mastery through the sandbox, for the module's owner", async () => {
@@ -164,6 +186,6 @@ describe("explainer events", () => {
       payload,
     });
     expect(events).toEqual([{ type: "section_read", key: "section-1" }]);
-    expect(events.every((e) => !("conceptIds" in e) && !("correct" in e))).toBe(true);
+    expect(events.every((e) => !("evidence" in e))).toBe(true);
   });
 });

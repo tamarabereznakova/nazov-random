@@ -304,17 +304,20 @@ with a comment.
 
 | Hook | What it is for | Used by |
 |---|---|---|
-| `events(change)` | Describe what a progress change means (`card_reviewed`, `quiz_submitted`). Pure, runs on the server. Gamification listens; the module never knows. | flashcards, quiz |
-| `clientPayload(payload, progress, viewer)` | Decide what the browser may see. | quiz — answer key stays on the server until submit |
+| `events(change)` | Describe what a progress change means (`card_reviewed`, `quiz_submitted`). Pure, runs on the server. Gamification and mastery listen; the module never knows. | flashcards, quiz, explainer, weakspots |
+| `clientPayload(payload, progress, viewer)` | Decide what the browser may see. | quiz, weakspots — answer key stays on the server until submit |
 | `actions` | Server-side calls the Renderer makes through `runAction(name, input)`. Each declares `access: "read" \| "write"` and a zod `input`; the core does the access check and gives it a narrow `ActionContext` (search, AI, the learner's question inbox, `emit`). | ask |
 | `loadInitialData(ctx)` | Data the Renderer needs on first paint, read on the server and passed as `initialData`. Do not load data with an action from `useEffect`: server actions are for changes, and one fired during the first page load can hang. | ask |
 | `personal: true` | Built from the creator's own data, so only students can create it (hidden from teachers, refused on the server). | weakspots |
 
-Events can also carry **mastery evidence** — `conceptIds` or `conceptNames`, plus
-`correct` or a `score`. A consumer on the event bus (`lib/mastery`) turns it into
-`TopicMastery`, which weak spots reads through `ctx.mastery()`. Flashcards report each
-card's concept and whether it was known; a weak-spots quiz reports its score for all
-its topics.
+Events can also carry **mastery evidence**: a list of items, each naming concepts
+(`conceptIds`, or `conceptNames` matched among the module's documents) and what the
+learner showed about them (`correct`, or a 0–100 `score`). A consumer on the event
+bus (`lib/mastery`) moves `TopicMastery` part of the way towards each item, in order,
+for students only; weak spots reads it through `ctx.mastery()`. Flashcards report
+each card's concept and whether it was known. A quiz reports, on submit, each
+question's concept (the generator tags them) and whether it was answered right. A
+weak-spots quiz whose questions carry no tags reports its score for all its topics.
 
 ## The Ask module
 

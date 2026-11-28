@@ -106,9 +106,10 @@ export const weakspotsModule = defineModule<
     };
   },
 
-  // Practising here counts like practising in the real modules (same XP),
-  // and feeds mastery: flashcards say which concept each card drills, and a
-  // quiz score is evidence about all the weak topics it was built from.
+  // Practising here counts like practising in the real modules (same XP and
+  // the same mastery evidence: per card, and per tagged quiz question). A quiz
+  // whose questions carry no concept tags still says something: its score is
+  // evidence about all the weak topics it was built from.
   events({ previous, next, payload }) {
     const practice = payload.practice;
     if ("cards" in practice) {
@@ -127,8 +128,11 @@ export const weakspotsModule = defineModule<
       next: nextQuiz,
       payload: practice,
     }).map((event) =>
-      event.type === "quiz_submitted"
-        ? { ...event, conceptIds: payload.topics.map((t) => t.conceptId) }
+      event.type === "quiz_submitted" && !event.evidence?.length
+        ? {
+            ...event,
+            evidence: [{ conceptIds: payload.topics.map((t) => t.conceptId), score: event.score }],
+          }
         : event,
     );
   },
