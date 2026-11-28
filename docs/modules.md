@@ -5,7 +5,7 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
 ## 1. Overview
 
 | Module key | What it does | Mind map item | Priority | Name |
-| --- | --- | --- | --- |
+| --- | --- | --- | --- | --- |
 | `flashcards` | Flip-card decks with spaced repetition | kartičky | Phase 6 (first) | Tami |
 | `quiz` | Test prep quizzes by week, lecture or topic | príprava na test | Phase 6 (contract test) | Tami |
 | `explainer` | Detailed, layered explanations of concepts | detailné vysvetlenie | Next | Maťo |
