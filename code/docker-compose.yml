@@ -22,10 +22,10 @@ services:
       timeout: 3s
       retries: 20
 
-  # One-shot migration job. By default runs `prisma migrate dev`: diffs the
-  # schema against applied migrations, GENERATES any missing migration SQL
-  # and applies it. The bind-mount below sends generated files back to the
-  # repo. Prod-style apply-only: docker compose run --rm migrate migrate deploy
+  # One-shot migration job: applies pending migrations (`migrate deploy`) and
+  # exits. Never prompts or resets, so `docker compose up` is safe in CI.
+  # To generate a new migration after a schema change, run explicitly (needs
+  # a TTY): docker compose run --rm migrate migrate dev --name add_feature
   migrate:
     build:
       context: .
@@ -37,8 +37,6 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
-      # used as `--name` when a new migration is generated; ignored otherwise
-      MIGRATION_NAME: ${MIGRATION_NAME:-}
     volumes:
       # write generated migrations back into the repo
       - ./prisma:/app/prisma
