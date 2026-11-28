@@ -22,6 +22,9 @@ export function toLearningEvents(
         ? `${context.moduleInstanceId}:${draft.key}:${localDateKey(now)}`
         : `${context.moduleInstanceId}:${draft.key}`,
     score: draft.score,
+    conceptIds: draft.conceptIds,
+    conceptNames: draft.conceptNames,
+    correct: draft.correct,
     at: now,
   }));
 }

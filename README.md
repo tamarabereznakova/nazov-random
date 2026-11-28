@@ -45,6 +45,17 @@ ever writes into the uploads volume as root, the app can no longer create
 folders there and every upload fails with `EACCES` — `storage-init` runs before
 each start and repairs that, including volumes damaged by older versions.
 
+`migrate` runs `prisma migrate deploy`: it only applies migrations. To **generate** a
+migration after editing `schema.prisma` (the file lands in `prisma/migrations/`):
+
+```bash
+docker compose run --rm migrate migrate dev --name what_changed
+```
+
+Then delete the `DROP INDEX "KnowledgeChunk_embedding_hnsw_idx"` line it emits —
+Prisma cannot express the vector index, so `migrate dev` always tries to drop it.
+That is also why it must not run on every start.
+
 ```bash
 docker compose logs -f app
 ```
@@ -297,6 +308,13 @@ with a comment.
 | `clientPayload(payload, progress, viewer)` | Decide what the browser may see. | quiz — answer key stays on the server until submit |
 | `actions` | Server-side calls the Renderer makes through `runAction(name, input)`. Each declares `access: "read" \| "write"` and a zod `input`; the core does the access check and gives it a narrow `ActionContext` (search, AI, the learner's question inbox, `emit`). | ask |
 | `loadInitialData(ctx)` | Data the Renderer needs on first paint, read on the server and passed as `initialData`. Do not load data with an action from `useEffect`: server actions are for changes, and one fired during the first page load can hang. | ask |
+| `personal: true` | Built from the creator's own data, so only students can create it (hidden from teachers, refused on the server). | weakspots |
+
+Events can also carry **mastery evidence** — `conceptIds` or `conceptNames`, plus
+`correct` or a `score`. A consumer on the event bus (`lib/mastery`) turns it into
+`TopicMastery`, which weak spots reads through `ctx.mastery()`. Flashcards report each
+card's concept and whether it was known; a weak-spots quiz reports its score for all
+its topics.
 
 ## The Ask module
 

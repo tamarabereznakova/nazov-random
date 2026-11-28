@@ -73,6 +73,7 @@ export async function generateModuleContent(moduleInstanceId: string) {
     const ctx = createGenerateContext({
       courseId: instance.courseId,
       documentIds: allowedDocumentIds,
+      ownerId: instance.createdById,
     });
 
     const payload = learningModule.payloadSchema.parse(

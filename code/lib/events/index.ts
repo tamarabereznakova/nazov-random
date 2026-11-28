@@ -1,4 +1,5 @@
 import { consumeForGamification } from "@/lib/gamification/service";
+import { consumeForMastery } from "@/lib/mastery";
 import { NO_REWARDS, mergeRewards, type LearningEvent, type Rewards } from "./types";
 
 export { toLearningEvents } from "./build";
@@ -13,6 +14,8 @@ export { toLearningEvents } from "./build";
  */
 const CONSUMERS: ((events: LearningEvent[]) => Promise<Rewards>)[] = [
   consumeForGamification,
+  // topic mastery, which the weak-spots module reads
+  consumeForMastery,
 ];
 
 /**

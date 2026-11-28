@@ -51,11 +51,12 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/lib ./lib
 
-# Dev-friendly default: runs `prisma migrate dev` (generates missing
-# migrations from schema.prisma and applies them). The compose file
-# bind-mounts the repo's prisma/ folder over /app/prisma so generated
-# migration SQL lands back on the host. Override per command, e.g.
-# `docker compose run --rm migrate migrate deploy` for prod-style deploy.
+# With no arguments the entrypoint runs `prisma migrate dev` (generates
+# missing migrations from schema.prisma and applies them); with arguments it
+# runs `npx prisma <args>`. docker-compose.yml passes `migrate deploy`, so a
+# normal start only applies migrations — see the note there on why `migrate
+# dev` must not run on every start. The compose file bind-mounts the repo's
+# prisma/ folder over /app/prisma so generated migration SQL lands on the host.
 COPY prisma/entrypoint.sh /usr/local/bin/migrate-entrypoint
 # A Windows checkout can give the script CRLF line endings, and then Linux
 # cannot run it ("/bin/sh^M: not found"). Strip them, whatever git did.

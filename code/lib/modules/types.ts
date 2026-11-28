@@ -31,6 +31,13 @@ export interface ModuleAi {
 export interface GenerateContext {
   documentIds: string[];
   courseId: string;
+  /** The user who created the module — for a private module, the student. */
+  ownerId: string;
+  /**
+   * The owner's mastery (0–1) of the given concepts; concepts they never
+   * practised are absent. Read-only: mastery is recorded from learning events.
+   */
+  mastery(conceptIds: string[]): Promise<Record<string, number>>;
   /** Vector search across the selected documents. */
   search(query: string, limit?: number): Promise<ChunkHit[]>;
   /** Even coverage across the selected documents. */
@@ -177,6 +184,12 @@ export interface LearningModule<
   description: string;
   /** lucide-react icon name. */
   icon: string;
+  /**
+   * Built from its creator's own learning data (weak spots reads their
+   * mastery). Only students can create one: a teacher's copy shared with the
+   * class would show every student the teacher's data.
+   */
+  personal?: boolean;
 
   configSchema: z.ZodType<TConfig>;
   payloadSchema: z.ZodType<TPayload>;

@@ -80,7 +80,16 @@ export const flashcardsModule = defineModule<
     const marked = next.known.includes(card) || next.unknown.includes(card);
     const changed = JSON.stringify(previous) !== JSON.stringify(next);
     if (marked && changed && card < total) {
-      events.push({ type: "card_reviewed", key: `card-${card}`, repeat: "daily" });
+      const concept = payload.cards[card].conceptName;
+      events.push({
+        type: "card_reviewed",
+        key: `card-${card}`,
+        repeat: "daily",
+        // evidence for topic mastery (weak spots): which concept the card
+        // drills, and whether the learner knew it. XP ignores both.
+        conceptNames: concept ? [concept] : undefined,
+        correct: next.known.includes(card),
+      });
     }
 
     const knowsAll = (p: FlashcardsProgress | null) =>

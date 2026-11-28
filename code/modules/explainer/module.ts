@@ -75,4 +75,14 @@ export const explainerModule = defineModule<
       percent: Math.round((read / total) * 100),
     };
   },
+
+  // Each section read for the first time is a learning event (XP and the
+  // streak). Reading is not evidence of understanding, so it carries no
+  // concepts for mastery.
+  events({ previous, next, payload }) {
+    const before = new Set(previous?.sectionsRead ?? []);
+    return [...new Set(next.sectionsRead)]
+      .filter((i) => !before.has(i) && i < payload.sections.length)
+      .map((i) => ({ type: "section_read", key: `section-${i}` }));
+  },
 });

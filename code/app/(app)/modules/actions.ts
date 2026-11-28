@@ -68,6 +68,13 @@ export async function createModuleAction(
 
   const learningModule = getModule(moduleType);
 
+  // The form already hides these from teachers; this is the actual rule.
+  if (learningModule.personal && canTeach) {
+    return {
+      error: `${learningModule.name} is personal: each student creates their own from their own progress.`,
+    };
+  }
+
   // only the keys the module declared, so stray form fields cannot smuggle in config
   const rawConfig: Record<string, unknown> = {};
   for (const field of learningModule.configFields) {

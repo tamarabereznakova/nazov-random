@@ -6,6 +6,7 @@ import {
   searchChunks,
 } from "@/lib/knowledge";
 import type { LearningEventDraft } from "@/lib/events/types";
+import { masteryFor } from "@/lib/mastery";
 import { scopedInbox } from "@/lib/questions";
 import type { ActionContext, GenerateContext, ModuleAi } from "./types";
 
@@ -20,12 +21,17 @@ const moduleAi: ModuleAi = {
 export function createGenerateContext(opts: {
   courseId: string;
   documentIds: string[];
+  ownerId: string;
 }): GenerateContext {
-  const { courseId, documentIds } = opts;
+  const { courseId, documentIds, ownerId } = opts;
 
   return {
     courseId,
     documentIds,
+    ownerId,
+    // the owner's, never the signed-in viewer's: an admin regenerating a
+    // student's weak spots must still get the student's weak spots
+    mastery: (conceptIds) => masteryFor(ownerId, conceptIds),
     search: (query, limit) => searchChunks({ query, documentIds, limit }),
     sample: (maxChunks) => getRepresentativeChunks({ documentIds, maxChunks }),
     async concepts() {

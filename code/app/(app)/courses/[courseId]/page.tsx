@@ -192,12 +192,16 @@ export default async function CoursePage({
               title: d.title,
               chunkCount: d._count.chunks,
             }))}
-            modules={listModules().map((m) => ({
-              key: m.key,
-              name: m.name,
-              description: m.description,
-              configFields: m.configFields,
-            }))}
+            // personal modules (weak spots) are built from the creator's own
+            // data, so teachers cannot make a class copy of them
+            modules={listModules()
+              .filter((m) => !(canTeach && m.personal))
+              .map((m) => ({
+                key: m.key,
+                name: m.name,
+                description: m.description,
+                configFields: m.configFields,
+              }))}
           />
 
           {/* knowledge base */}

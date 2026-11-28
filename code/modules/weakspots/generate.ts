@@ -1,24 +1,22 @@
-
-
-import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/guards";
 import type { GenerateContext } from "@/lib/modules/types";
 import { generateFlashcards } from "@/modules/flashcards/generate";
 import { generateQuiz } from "@/modules/quiz/generate";
 import type { WeakspotsConfig, WeakspotsPayload } from "./schema";
 
 /**
- * Weakspots is per-student, so generation runs on demand for the learner who
- * opened the module: it reads that student's mastery, narrows the generate
- * context to their weakest topics and delegates the material to the flashcards
- * or quiz generator. It makes no AI calls of its own.
+ * Weakspots is per-student (the module is `personal`): it reads the owning
+ * student's mastery, narrows the generate context to their weakest topics and
+ * delegates the material to the flashcards or quiz generator. It makes no AI
+ * calls of its own.
+ *
+ * Mastery comes from ctx.mastery() — the module's owner's, never whoever is
+ * signed in — so regenerating it (even as an admin) keeps it the student's,
+ * and the module stays inside the sandbox: no database, no session.
  */
 export async function generateWeakspots(
   ctx: GenerateContext,
   config: WeakspotsConfig,
 ): Promise<WeakspotsPayload> {
-  const user = await requireUser();
-
   const concepts = await ctx.concepts();
   if (concepts.length === 0) {
     throw new Error(
@@ -27,15 +25,10 @@ export async function generateWeakspots(
   }
 
   // A concept without a mastery row was never practised: mastery 0.
-  const scores = new Map<string, number>();
-  const masteryRows = await prisma.topicMastery.findMany({
-    where: { userId: user.id, conceptId: { in: concepts.map((c) => c.id) } },
-    select: { conceptId: true, score: true },
-  });
-  for (const row of masteryRows) scores.set(row.conceptId, row.score);
+  const scores = await ctx.mastery(concepts.map((c) => c.id));
 
   const weakest = concepts
-    .map((concept) => ({ ...concept, mastery: scores.get(concept.id) ?? 0 }))
+    .map((concept) => ({ ...concept, mastery: scores[concept.id] ?? 0 }))
     .sort((a, b) => a.mastery - b.mastery)
     .slice(0, config.maxTopics);
 

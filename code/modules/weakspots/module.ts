@@ -1,10 +1,16 @@
 import { defineModule } from "@/lib/modules/types";
+import { flashcardsModule } from "@/modules/flashcards/module";
+import { quizModule } from "@/modules/quiz/module";
 import { generateWeakspots } from "./generate";
 import { WeakspotsRenderer } from "./Renderer";
 import {
+  FRESH_QUIZ_PROGRESS,
+  asFlashcardsProgress,
+  asQuizProgress,
   weakspotsConfigSchema,
   weakspotsPayloadSchema,
   weakspotsProgressSchema,
+  type WeakspotsClientPayload,
   type WeakspotsConfig,
   type WeakspotsPayload,
   type WeakspotsProgress,
@@ -13,13 +19,17 @@ import {
 export const weakspotsModule = defineModule<
   WeakspotsConfig,
   WeakspotsPayload,
-  WeakspotsProgress
+  WeakspotsProgress,
+  WeakspotsClientPayload
 >({
   key: "weakspots",
   name: "Weak spots",
   description:
     "Your weakest topics with mastery bars, and practice generated just for them.",
   icon: "Target",
+  // built from the creator's own mastery: a teacher's class copy would show
+  // every student the teacher's (empty) weak spots
+  personal: true,
 
   configSchema: weakspotsConfigSchema,
   payloadSchema: weakspotsPayloadSchema,
@@ -80,5 +90,46 @@ export const weakspotsModule = defineModule<
       };
     }
     return { label: "Not started", percent: 0 };
+  },
+
+  // A quiz practice keeps its answer key on the server until submitted,
+  // exactly like the quiz module itself.
+  clientPayload(payload, progress, viewer) {
+    if (!("questions" in payload.practice)) return payload;
+    return {
+      topics: payload.topics,
+      practice: quizModule.clientPayload!(
+        payload.practice,
+        asQuizProgress(progress) ?? FRESH_QUIZ_PROGRESS,
+        viewer,
+      ),
+    };
+  },
+
+  // Practising here counts like practising in the real modules (same XP),
+  // and feeds mastery: flashcards say which concept each card drills, and a
+  // quiz score is evidence about all the weak topics it was built from.
+  events({ previous, next, payload }) {
+    const practice = payload.practice;
+    if ("cards" in practice) {
+      const nextCards = asFlashcardsProgress(next);
+      if (!nextCards) return [];
+      return flashcardsModule.events!({
+        previous: asFlashcardsProgress(previous),
+        next: nextCards,
+        payload: practice,
+      });
+    }
+    const nextQuiz = asQuizProgress(next);
+    if (!nextQuiz) return [];
+    return quizModule.events!({
+      previous: asQuizProgress(previous),
+      next: nextQuiz,
+      payload: practice,
+    }).map((event) =>
+      event.type === "quiz_submitted"
+        ? { ...event, conceptIds: payload.topics.map((t) => t.conceptId) }
+        : event,
+    );
   },
 });

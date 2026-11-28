@@ -1,18 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { askModule } from "@/modules/ask/module";
 import { explainerModule } from "@/modules/explainer/module";
+import { weakspotsModule } from "@/modules/weakspots/module";
 import { flashcardsModule } from "@/modules/flashcards/module";
 import { quizModule } from "@/modules/quiz/module";
 import type { LearningModule } from "@/lib/modules/types";
 
 // Registry is not imported here: it pulls in the Prisma client and the OpenAI
 // connector. The contract is what matters, so the modules are checked directly.
+// weakspots can be listed now that its generate() stays inside the sandbox
+// (it used to import Prisma and the session, which cannot load in a test).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const MODULES: LearningModule<any, any, any>[] = [
   flashcardsModule,
   quizModule,
   askModule,
   explainerModule,
+  weakspotsModule,
 ];
 
 /** Modules that keep progress in the browser (Ask keeps it on the server). */
@@ -173,8 +177,31 @@ describe("learning events", () => {
       next: { lastIndex: 1, known: [], unknown: [1] },
       payload: deck,
     });
-    expect(known).toEqual([{ type: "card_reviewed", key: "card-1", repeat: "daily" }]);
-    expect(reviewAgain).toEqual(known);
+    // same XP either way: one event type, same key, same repeat
+    const xpShape = (e: { type: string; key: string; repeat?: string }) => ({
+      type: e.type,
+      key: e.key,
+      repeat: e.repeat,
+    });
+    expect(known.map(xpShape)).toEqual([
+      { type: "card_reviewed", key: "card-1", repeat: "daily" },
+    ]);
+    expect(reviewAgain.map(xpShape)).toEqual(known.map(xpShape));
+    // ...but mastery hears the truth
+    expect(known[0].correct).toBe(true);
+    expect(reviewAgain[0].correct).toBe(false);
+  });
+
+  it("a reviewed card names the concept it drills, for mastery", () => {
+    const deckWithConcepts = {
+      cards: [{ front: "q", back: "a", conceptName: "Calvin cycle", sourceChunkIds: [] }],
+    };
+    const [event] = events({
+      previous: null,
+      next: { lastIndex: 0, known: [0], unknown: [] },
+      payload: deckWithConcepts,
+    });
+    expect(event.conceptNames).toEqual(["Calvin cycle"]);
   });
 
   it("'Start over' is not a review", () => {

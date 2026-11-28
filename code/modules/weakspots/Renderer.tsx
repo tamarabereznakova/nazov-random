@@ -6,25 +6,33 @@ import { cn } from "@/lib/utils";
 import type { RendererProps } from "@/lib/modules/types";
 import { FlashcardsRenderer } from "@/modules/flashcards/Renderer";
 import { QuizRenderer } from "@/modules/quiz/Renderer";
-import type { FlashcardsProgress } from "@/modules/flashcards/schema";
-import type { QuizProgress } from "@/modules/quiz/schema";
-import type { WeakspotsPayload, WeakspotsProgress } from "./schema";
+import {
+  FRESH_FLASHCARDS_PROGRESS,
+  FRESH_QUIZ_PROGRESS,
+  asFlashcardsProgress,
+  asQuizProgress,
+  type WeakspotsClientPayload,
+  type WeakspotsProgress,
+} from "./schema";
 
 export function WeakspotsRenderer({
   payload,
   progress,
   onProgress,
   readOnly,
-}: RendererProps<WeakspotsPayload, WeakspotsProgress>) {
+}: RendererProps<WeakspotsClientPayload, WeakspotsProgress>) {
   const { topics, practice } = payload;
   const [practising, setPractising] = useState(false);
 
   if (practising) {
+    // the stored progress may be the other practice's shape (the module's
+    // initial progress is the flashcards one), so read it as this practice's
+    // and start fresh when it is not
     if ("cards" in practice) {
       return (
         <FlashcardsRenderer
           payload={practice}
-          progress={progress as FlashcardsProgress}
+          progress={asFlashcardsProgress(progress) ?? FRESH_FLASHCARDS_PROGRESS}
           onProgress={onProgress}
           readOnly={readOnly}
         />
@@ -33,7 +41,7 @@ export function WeakspotsRenderer({
     return (
       <QuizRenderer
         payload={practice}
-        progress={progress as QuizProgress}
+        progress={asQuizProgress(progress) ?? FRESH_QUIZ_PROGRESS}
         onProgress={onProgress}
         readOnly={readOnly}
       />

@@ -23,6 +23,15 @@ export interface LearningEventDraft {
   repeat?: "once" | "daily";
   /** 0–100, where the event has a score (a quiz). */
   score?: number;
+  /**
+   * Evidence about understanding, for mastery tracking: which concepts the
+   * event was about (by id, or by name when only the name is known — a
+   * flashcard carries its concept's name), and how it went: `correct`, or
+   * else `score`. Events without concepts say nothing about mastery.
+   */
+  conceptIds?: string[];
+  conceptNames?: string[];
+  correct?: boolean;
 }
 
 /** A draft with its context filled in by the core. */
@@ -34,6 +43,9 @@ export interface LearningEvent {
   /** Idempotency key — unique per (userId, type). */
   refId: string;
   score?: number;
+  conceptIds?: string[];
+  conceptNames?: string[];
+  correct?: boolean;
   at: Date;
 }
 
