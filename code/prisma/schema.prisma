@@ -43,6 +43,7 @@ model User {
   moduleInstances ModuleInstance[] @relation("ModuleCreator")
   progress        ModuleProgress[]
   aiConfigUpdates AiConfig[]
+  mastery         TopicMastery[]
 
   questionsAsked      Question[]           @relation("QuestionAsker")
   questionsAnswered   Question[]           @relation("QuestionAnswerer")
@@ -85,6 +86,22 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+// ------------------------------------------------- mastery
+
+/// Mastery of a single concept for a single student.
+model TopicMastery {
+  id        String   @id @default(cuid())
+  userId    String
+  conceptId String
+  score     Float    @default(0) // 0‑1 range (0%‑100% mastery)
+  updatedAt DateTime @default(now()) @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concept Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, conceptId])
 }
 
 // ---------------------------------------------------------------- courses
@@ -200,6 +217,8 @@ model Concept {
   name       String
   definition String
   importance Int    @default(3)
+
+  mastery TopicMastery[]
 
   document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
 

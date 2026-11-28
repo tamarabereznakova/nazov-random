@@ -1,0 +1,4 @@
+# Shell scripts run inside Linux containers, where CRLF line endings break
+# them ("/bin/sh^M: not found"). Always check them out with LF, even on
+# Windows with core.autocrlf=true.
+*.sh text eol=lf

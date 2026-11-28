@@ -22,7 +22,10 @@ services:
       timeout: 3s
       retries: 20
 
-  # One-shot: applies pending migrations, then exits. The app waits for it.
+  # One-shot migration job. By default runs `prisma migrate dev`: diffs the
+  # schema against applied migrations, GENERATES any missing migration SQL
+  # and applies it. The bind-mount below sends generated files back to the
+  # repo. Prod-style apply-only: docker compose run --rm migrate migrate deploy
   migrate:
     build:
       context: .
@@ -34,6 +37,13 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
+      # used as `--name` when a new migration is generated; ignored otherwise
+      MIGRATION_NAME: ${MIGRATION_NAME:-}
+    volumes:
+      # write generated migrations back into the repo
+      - ./prisma:/app/prisma
+      # keep installs local to the container; don't clobber host node_modules
+      - /app/node_modules
     restart: "no"
 
   # One-shot: hands the uploads volume to the app's user (uid 1001), then
@@ -48,6 +58,9 @@ services:
     image: nazov-random-migrate
     container_name: nazov-random-storage-init
     user: "0:0"
+    # shares the migrate image; without this its migrate-dev entrypoint would
+    # receive "chown …" as Prisma arguments, fail, and the app would never start
+    entrypoint: []
     command: ["chown", "-R", "1001:1001", "/app/storage"]
     volumes:
       - storage:/app/storage
@@ -107,6 +120,8 @@ services:
       STORAGE_LOCAL_DIR: /app/storage
     volumes:
       - storage:/app/storage
+    # share the migrate image; drop its migrate-dev entrypoint
+    entrypoint: []
     command: ["npx", "tsx", "prisma/seed.ts"]
     profiles: ["tools"]
     restart: "no"

@@ -130,8 +130,12 @@ export interface RendererProps<TPayload, TProgress> {
    * with its result. Rejects with an Error whose message is fit to show.
    * For changes made by the learner — not for loading data on mount; use
    * `initialData` for that.
+   *
+   * Always set by the module host. Optional so that a module can show another
+   * module's Renderer inside its own (weakspots shows a deck or a quiz) without
+   * having to know about server actions.
    */
-  runAction(name: string, input?: unknown): Promise<unknown>;
+  runAction?(name: string, input?: unknown): Promise<unknown>;
   /** What the module's `loadInitialData` returned, already on first paint. */
   initialData?: unknown;
   /**

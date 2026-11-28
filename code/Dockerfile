@@ -51,6 +51,18 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/lib ./lib
 
+# Dev-friendly default: runs `prisma migrate dev` (generates missing
+# migrations from schema.prisma and applies them). The compose file
+# bind-mounts the repo's prisma/ folder over /app/prisma so generated
+# migration SQL lands back on the host. Override per command, e.g.
+# `docker compose run --rm migrate migrate deploy` for prod-style deploy.
+COPY prisma/entrypoint.sh /usr/local/bin/migrate-entrypoint
+# A Windows checkout can give the script CRLF line endings, and then Linux
+# cannot run it ("/bin/sh^M: not found"). Strip them, whatever git did.
+RUN sed -i 's/\r$//' /usr/local/bin/migrate-entrypoint \
+  && chmod +x /usr/local/bin/migrate-entrypoint
+ENTRYPOINT ["/usr/local/bin/migrate-entrypoint"]
+
 # The same uid/gid as the runtime image's `nextjs` user. The seed job runs as
 # this user (see docker-compose.yml), so the files it writes into the shared
 # storage volume stay writable by the app — when it ran as root, the app could
@@ -60,8 +72,8 @@ RUN groupadd --system --gid 1001 nodejs \
   && mkdir -p /app/storage \
   && chown nextjs:nodejs /app/storage
 
-# `migrate deploy` is a no-op when the database is already up to date
-CMD ["npx", "prisma", "migrate", "deploy"]
+# No CMD: with the entrypoint, "no arguments" means the dev flow
+# (prisma migrate dev). Pass arguments explicitly for anything else.
 
 # ---------------------------------------------------------------- runtime
 FROM node:24-slim AS runner

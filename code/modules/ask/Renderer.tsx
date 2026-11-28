@@ -44,6 +44,13 @@ export function AskRenderer({
 }: RendererProps<AskPayload, AskProgress>) {
   const initial = askInitialDataSchema.safeParse(initialData).data;
   const [items, setItems] = useState<ThreadItem[]>(() => initial?.items ?? []);
+
+  /** runAction, or a clear error when rendered somewhere that cannot reach
+   *  the server (e.g. embedded in another module without it). */
+  const call = (name: string, input: unknown) => {
+    if (!runAction) throw new Error("Asking isn't available here.");
+    return runAction(name, input);
+  };
   // A teacher can try a class Ask module, but has no teacher to escalate to:
   // they get a teacher's wording and no "Ask my teacher" button.
   const isTeacher = viewer?.canTeach === true;
@@ -61,7 +68,7 @@ export function AskRenderer({
     setPending(text);
     setDraft("");
     try {
-      const { item } = parseOrThrow(itemResultSchema, await runAction("ask", { question: text }));
+      const { item } = parseOrThrow(itemResultSchema, await call("ask", { question: text }));
       setItems((current) => [...current, item]);
     } catch (err) {
       setDraft(text); // hand the question back so it is not lost
@@ -75,7 +82,7 @@ export function AskRenderer({
     setError(null);
     setEscalatingId(questionId);
     try {
-      const { item } = parseOrThrow(itemResultSchema, await runAction("escalate", { questionId }));
+      const { item } = parseOrThrow(itemResultSchema, await call("escalate", { questionId }));
       setItems((current) => current.map((q) => (q.id === item.id ? item : q)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
