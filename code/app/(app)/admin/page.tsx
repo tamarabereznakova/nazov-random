@@ -2,16 +2,19 @@ import { Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/guards";
 import { Card, PageHeader } from "@/components/ui";
-import { isMockAi } from "@/lib/env";
+import { getAiSettingsView } from "@/lib/ai/settings";
+import { ai } from "@/lib/ai/client";
+import type { ModelCatalog } from "@/lib/ai/catalog";
 import { PIPELINE_VERSION } from "@/lib/ai/models";
 import { listModules } from "@/lib/modules/registry";
+import { AiConfigForm } from "./ai-config-form";
 import { UsersTable } from "./users-table";
 import { CreateUserForm } from "./create-user-form";
 
 export default async function AdminPage() {
   const admin = await requireRole(Role.ADMIN);
 
-  const [users, counts] = await Promise.all([
+  const [users, counts, aiSettings] = await Promise.all([
     prisma.user.findMany({
       orderBy: [{ role: "asc" }, { createdAt: "asc" }],
       include: {
@@ -25,7 +28,14 @@ export default async function AdminPage() {
       prisma.knowledgeChunk.count(),
       prisma.moduleInstance.count(),
     ]),
+    getAiSettingsView(),
   ]);
+
+  // A provider that is down, or has no /models endpoint, must not take the
+  // whole admin page with it — the form falls back to free text.
+  const models: ModelCatalog = await ai
+    .models()
+    .catch(() => ({ chat: [], embedding: [], all: [] }));
 
   const [courses, files, documents, chunks, modules] = counts;
 
@@ -61,7 +71,7 @@ export default async function AdminPage() {
           </div>
           <div className="flex justify-between gap-4">
             <dt className="text-neutral-500">AI mode</dt>
-            <dd>{isMockAi ? "mock (offline fixtures)" : "live OpenAI"}</dd>
+            <dd>{aiSettings.effectiveMocked ? "mock (offline fixtures)" : "live"}</dd>
           </div>
           <div className="flex justify-between gap-4">
             <dt className="text-neutral-500">Registered module types</dt>
@@ -69,6 +79,11 @@ export default async function AdminPage() {
           </div>
         </dl>
       </Card>
+
+      <section className="mb-8">
+        <h2 className="mb-4 text-lg font-medium">AI configuration</h2>
+        <AiConfigForm settings={aiSettings} models={models} />
+      </section>
 
       <section className="mb-8">
         <h2 className="mb-4 text-lg font-medium">Create user</h2>

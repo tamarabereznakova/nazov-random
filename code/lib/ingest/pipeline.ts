@@ -1,7 +1,7 @@
 import { Prisma, SourceFileStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ai } from "@/lib/ai/client";
-import { MODELS, PIPELINE_VERSION } from "@/lib/ai/models";
+import { PIPELINE_VERSION } from "@/lib/ai/models";
 import { storage } from "@/lib/storage";
 import { toVectorLiteral } from "@/lib/db/vector";
 import { chunkBlocks, estimateTokens } from "./chunker";
@@ -53,6 +53,9 @@ export async function runIngest(sourceFileId: string): Promise<IngestResult> {
     // 5. embed
     const embeddings = await ai.embed(chunks.map((c) => c.content));
 
+    // recorded on the document so it is always clear what produced it
+    const aiSettings = await ai.settings();
+
     // 6. extract insight
     const plainText = parsed.blocks.map((b) => b.text).join("\n\n");
     const insight = await extractDocumentInsight({
@@ -71,7 +74,7 @@ export async function runIngest(sourceFileId: string): Promise<IngestResult> {
           summary: insight.summary,
           language: insight.language,
           pipelineVersion: PIPELINE_VERSION,
-          model: ai.mocked ? "mock" : MODELS.chat,
+          model: aiSettings.mocked ? "mock" : aiSettings.chatModel,
           tokenCount: estimateTokens(plainText),
           concepts: {
             create: insight.concepts.map((c) => ({

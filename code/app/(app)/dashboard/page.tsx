@@ -3,10 +3,12 @@ import { Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/guards";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
-import { isMockAi } from "@/lib/env";
+import { ai } from "@/lib/ai/client";
 
 export default async function DashboardPage() {
   const user = await requireUser({ redirectTo: "/sign-in" });
+
+  const mocked = await ai.isMocked();
 
   const [courses, moduleCount, progress] = await Promise.all([
     prisma.course.findMany({
@@ -46,11 +48,12 @@ export default async function DashboardPage() {
         }
       />
 
-      {isMockAi && (
+      {mocked && (
         <Card className="mb-6 border-amber-300 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30">
           <p className="text-sm text-amber-900 dark:text-amber-200">
-            <strong>Mock AI mode.</strong> No OpenAI key is configured (or MOCK_AI=1), so
-            generated content comes from offline fixtures.
+            <strong>Mock AI mode.</strong> No API key is configured, or mock mode is
+            switched on, so generated content comes from offline fixtures. An admin can
+            set the provider under Administration.
           </p>
         </Card>
       )}

@@ -103,8 +103,23 @@ Seeded accounts (password `password123`):
 
 ### AI configuration
 
-Without `OPENAI_API_KEY`, or with `MOCK_AI=1`, every model call is served from
-deterministic offline fixtures — the whole app is demoable with no network and
+Easiest path: sign in as an admin and use **Administration → AI configuration**.
+Set the base URL (any OpenAI-compatible provider — Azure, OpenRouter, a local
+Ollama or vLLM), paste the API key, pick the chat and embedding models from the
+provider's own model list, and press **Test connection**.
+
+Settings stored there override the environment per field, so the env vars below
+remain the fallback for a fresh deployment. The API key is encrypted with
+AES-256-GCM before it is stored and is never sent back to the page — rotating
+`AUTH_SECRET` therefore invalidates it, and the page asks for it again.
+
+**Test connection** makes one chat and one embedding call and records the
+embedding width. That check matters: the vector column is fixed at 1536
+dimensions, so a model like `text-embedding-3-large` (3072) would otherwise
+only fail part-way through an ingest with an opaque Postgres error.
+
+Without an API key from either source, or with mock mode on, every model call
+is served from deterministic offline fixtures — the whole app is demoable with no network and
 no cost. Mock embeddings are hash-derived, so vector search *runs* but its
 rankings are meaningless; set a real key to get useful retrieval.
 

@@ -1,7 +1,6 @@
 import { ModuleStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ai } from "@/lib/ai/client";
-import { MODELS } from "@/lib/ai/models";
 import { createGenerateContext } from "./context";
 import { getModule } from "./registry";
 
@@ -29,7 +28,10 @@ export async function generateModuleContent(moduleInstanceId: string) {
       documentIds: instance.sourceDocumentIds,
     });
 
-    const payload = learningModule.payloadSchema.parse(await learningModule.generate(ctx, config));
+    const payload = learningModule.payloadSchema.parse(
+      await learningModule.generate(ctx, config),
+    );
+    const aiSettings = await ai.settings();
 
     const last = await prisma.moduleContent.findFirst({
       where: { moduleInstanceId: instance.id },
@@ -44,7 +46,7 @@ export async function generateModuleContent(moduleInstanceId: string) {
         moduleInstanceId: instance.id,
         generation: (last?.generation ?? 0) + 1,
         payload: payload as object,
-        model: ai.mocked ? "mock" : MODELS.chat,
+        model: aiSettings.mocked ? "mock" : aiSettings.chatModel,
       },
     });
 

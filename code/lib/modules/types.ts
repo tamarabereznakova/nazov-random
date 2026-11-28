@@ -34,7 +34,8 @@ export interface GenerateContext {
       temperature?: number;
       mock?: () => unknown;
     }): Promise<z.output<T>>;
-    readonly mocked: boolean;
+    /** Whether calls are served from fixtures right now. */
+    mocked(): Promise<boolean>;
   };
 }
 

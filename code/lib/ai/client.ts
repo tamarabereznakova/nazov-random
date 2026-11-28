@@ -1,24 +1,22 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { env, isMockAi } from "@/lib/env";
-import { MODELS } from "./models";
+import { EMBEDDING_DIMENSIONS } from "@/lib/env";
+import { getAiSettings, type ResolvedAiSettings } from "./settings";
 import { mockChat, mockEmbedding, type MockHint } from "./mock";
+import { classifyModels, type ModelCatalog } from "./catalog";
 
 /**
  * The single gateway for every model call in the app.
  *
- * Everything cross-cutting lives here and nowhere else: model selection,
+ * Everything cross-cutting lives here and nowhere else: provider settings,
  * retries, timeouts, token accounting and mock mode. Feature code imports
  * `ai` and never the OpenAI SDK, so the provider stays swappable.
+ *
+ * Settings are resolved per call (database over environment), so an admin
+ * changing the key or model takes effect without a redeploy. The SDK client
+ * itself is cached per settings fingerprint, since constructing one allocates
+ * an HTTP agent.
  */
-
-let client: OpenAI | null = null;
-function openai(): OpenAI {
-  if (!client) {
-    client = new OpenAI({ apiKey: env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 0 });
-  }
-  return client;
-}
 
 export class AiError extends Error {
   constructor(
@@ -28,6 +26,32 @@ export class AiError extends Error {
     super(message);
     this.name = "AiError";
   }
+}
+
+let cached: { fingerprint: string; client: OpenAI } | null = null;
+
+function clientFor(settings: ResolvedAiSettings): OpenAI {
+  const fingerprint = `${settings.baseUrl ?? ""}|${settings.apiKey}`;
+  if (cached?.fingerprint === fingerprint) return cached.client;
+
+  const client = new OpenAI({
+    apiKey: settings.apiKey,
+    baseURL: settings.baseUrl ?? undefined,
+    timeout: 120_000,
+    maxRetries: 0, // retries are handled below, so backoff and logging are ours
+  });
+  cached = { fingerprint, client };
+  return client;
+}
+
+// The model list changes rarely and the admin page would otherwise call the
+// provider on every render. Keyed by settings fingerprint so switching
+// provider or key refetches rather than showing the previous provider's list.
+const CATALOG_TTL_MS = 10 * 60_000;
+let catalogCache: { fingerprint: string; at: number; value: ModelCatalog } | null = null;
+
+export function invalidateModelCatalog(): void {
+  catalogCache = null;
 }
 
 const RETRYABLE_STATUS = new Set([408, 409, 429, 500, 502, 503, 504]);
@@ -46,12 +70,21 @@ async function withRetry<T>(label: string, fn: () => Promise<T>, attempts = 4): 
       await new Promise((r) => setTimeout(r, backoffMs));
     }
   }
-  throw new AiError(`${label} failed after ${attempts} attempt(s)`, lastError);
+  throw new AiError(`${label} failed after ${attempts} attempt(s)`, describe(lastError));
 }
 
-function logUsage(label: string, usage?: { total_tokens?: number }) {
+/** Provider errors can carry the request body; keep only what is safe to log. */
+function describe(err: unknown): string {
+  if (err instanceof Error) {
+    const status = (err as { status?: number }).status;
+    return status ? `${status}: ${err.message}` : err.message;
+  }
+  return String(err);
+}
+
+function logUsage(label: string, model: string, usage?: { total_tokens?: number }) {
   if (usage?.total_tokens) {
-    console.info(`[ai] ${label} model=${MODELS.chat} tokens=${usage.total_tokens}`);
+    console.info(`[ai] ${label} model=${model} tokens=${usage.total_tokens}`);
   }
 }
 
@@ -61,8 +94,13 @@ export interface ChatMessage {
 }
 
 export const ai = {
-  get mocked() {
-    return isMockAi;
+  /** Whether calls are currently served from fixtures. */
+  async isMocked(): Promise<boolean> {
+    return (await getAiSettings()).mocked;
+  },
+
+  async settings(): Promise<ResolvedAiSettings> {
+    return getAiSettings();
   },
 
   /** Plain text completion. */
@@ -71,15 +109,17 @@ export const ai = {
     model?: string;
     temperature?: number;
   }): Promise<string> {
-    if (isMockAi) return mockChat(opts.messages.map((m) => m.content).join("\n"));
+    const settings = await getAiSettings();
+    if (settings.mocked) return mockChat(opts.messages.map((m) => m.content).join("\n"));
 
+    const model = opts.model ?? settings.chatModel;
     return withRetry("chat", async () => {
-      const res = await openai().chat.completions.create({
-        model: opts.model ?? MODELS.chat,
+      const res = await clientFor(settings).chat.completions.create({
+        model,
         temperature: opts.temperature ?? 0.3,
         messages: opts.messages,
       });
-      logUsage("chat", res.usage);
+      logUsage("chat", model, res.usage);
       return res.choices[0]?.message?.content ?? "";
     });
   },
@@ -97,7 +137,9 @@ export const ai = {
     temperature?: number;
     mock?: MockHint;
   }): Promise<z.output<T>> {
-    if (isMockAi) {
+    const settings = await getAiSettings();
+
+    if (settings.mocked) {
       if (!opts.mock) {
         throw new AiError(
           `structured("${opts.schemaName}") called in mock mode without a mock fixture`,
@@ -106,11 +148,12 @@ export const ai = {
       return opts.schema.parse(opts.mock());
     }
 
+    const model = opts.model ?? settings.chatModel;
     const jsonSchema = z.toJSONSchema(opts.schema, { target: "draft-7" });
 
     const raw = await withRetry("structured", async () => {
-      const res = await openai().chat.completions.create({
-        model: opts.model ?? MODELS.chat,
+      const res = await clientFor(settings).chat.completions.create({
+        model,
         temperature: opts.temperature ?? 0.2,
         response_format: {
           type: "json_schema",
@@ -118,7 +161,7 @@ export const ai = {
         },
         messages: opts.messages,
       });
-      logUsage(`structured:${opts.schemaName}`, res.usage);
+      logUsage(`structured:${opts.schemaName}`, model, res.usage);
       return res.choices[0]?.message?.content ?? "";
     });
 
@@ -138,20 +181,62 @@ export const ai = {
     return result.data;
   },
 
+  /**
+   * Models the provider advertises, classified into chat and embedding.
+   *
+   * Returns empty lists in mock mode or when the provider has no /models
+   * endpoint — some OpenAI-compatible servers do not implement it — so the
+   * caller must treat an empty catalog as "type it yourself", not an error.
+   */
+  async models(opts?: { refresh?: boolean }): Promise<ModelCatalog> {
+    const settings = await getAiSettings();
+    if (settings.mocked) return { chat: [], embedding: [], all: [] };
+
+    const fingerprint = `${settings.baseUrl ?? ""}|${settings.apiKey}`;
+    if (
+      !opts?.refresh &&
+      catalogCache?.fingerprint === fingerprint &&
+      Date.now() - catalogCache.at < CATALOG_TTL_MS
+    ) {
+      return catalogCache.value;
+    }
+
+    const page = await withRetry("models", () => clientFor(settings).models.list());
+    const value = classifyModels(page.data.map((m) => m.id));
+
+    catalogCache = { fingerprint, at: Date.now(), value };
+    return value;
+  },
+
   /** Batched embeddings. Order of the output matches the input. */
   async embed(texts: string[]): Promise<number[][]> {
     if (texts.length === 0) return [];
-    if (isMockAi) return texts.map(mockEmbedding);
+    const settings = await getAiSettings();
+    if (settings.mocked) return texts.map(mockEmbedding);
 
     const BATCH = 64;
     const out: number[][] = [];
     for (let i = 0; i < texts.length; i += BATCH) {
       const batch = texts.slice(i, i + BATCH);
       const res = await withRetry("embed", () =>
-        openai().embeddings.create({ model: MODELS.embedding, input: batch }),
+        clientFor(settings).embeddings.create({
+          model: settings.embeddingModel,
+          input: batch,
+        }),
       );
       out.push(...res.data.map((d) => d.embedding));
     }
+
+    // The vector column is a fixed width, so a model returning a different
+    // dimension would fail at insert time with an opaque Postgres error.
+    // Fail here instead, naming the cause.
+    const width = out[0]?.length;
+    if (width !== undefined && width !== EMBEDDING_DIMENSIONS) {
+      throw new AiError(
+        `Embedding model "${settings.embeddingModel}" returned ${width} dimensions, but the database column is vector(${EMBEDDING_DIMENSIONS}). Pick a model with ${EMBEDDING_DIMENSIONS} dimensions, or migrate the column and re-embed everything.`,
+      );
+    }
+
     return out;
   },
 };

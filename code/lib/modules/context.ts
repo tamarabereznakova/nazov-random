@@ -33,9 +33,7 @@ export function createGenerateContext(opts: {
       return rows.map((d) => ({ id: d.id, title: d.title, summary: d.summary }));
     },
     ai: {
-      get mocked() {
-        return ai.mocked;
-      },
+      mocked: () => ai.isMocked(),
       chat: (o) => ai.chat(o),
       structured: (o) => ai.structured(o),
     },

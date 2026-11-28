@@ -42,6 +42,7 @@ model User {
   uploads         SourceFile[]
   moduleInstances ModuleInstance[] @relation("ModuleCreator")
   progress        ModuleProgress[]
+  aiConfigUpdates AiConfig[]
 }
 
 model Account {
@@ -253,4 +254,39 @@ model ModuleProgress {
 
   @@unique([moduleInstanceId, userId])
   @@index([userId])
+}
+
+// ------------------------------------------------- AI provider settings
+
+/// Admin-editable AI provider settings, overriding the environment at runtime.
+/// Single row, pinned to id "singleton" — there is one provider per deployment,
+/// and a table with a fixed primary key keeps that invariant in the database
+/// rather than in code.
+model AiConfig {
+  id String @id @default("singleton")
+
+  /// OpenAI-compatible base URL (Azure, OpenRouter, Ollama, vLLM …).
+  /// Null means the OpenAI default.
+  baseUrl String?
+
+  /// AES-256-GCM ciphertext. Never the raw key, never sent to the client.
+  apiKeyCipher String?
+  /// Last 4 characters, kept in the clear so the UI can show which key is set.
+  apiKeyHint   String?
+
+  chatModel      String?
+  embeddingModel String?
+
+  /// Forces offline fixtures even when a key is present.
+  mockMode Boolean @default(false)
+
+  /// Dimension the embedding model was last verified to return. Compared with
+  /// EMBEDDING_DIMENSIONS before a save is accepted, because a mismatch breaks
+  /// every insert into KnowledgeChunk.embedding.
+  verifiedDimensions Int?
+  verifiedAt         DateTime?
+
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 }

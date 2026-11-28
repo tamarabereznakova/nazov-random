@@ -33,8 +33,5 @@ if (!parsed.success) {
 
 export const env = parsed.data;
 
-/** True when model calls should be served from deterministic fixtures. */
-export const isMockAi = env.MOCK_AI || env.OPENAI_API_KEY.length === 0;
-
 /** Embedding dimension — must match the vector(n) column in schema.prisma. */
 export const EMBEDDING_DIMENSIONS = 1536;
