@@ -1,3 +1,7 @@
+# Project name is pinned rather than derived from the directory, so the
+# pgdata and storage volumes keep their names if this file ever moves.
+name: nazov-random
+
 services:
   db:
     image: pgvector/pgvector:pg17

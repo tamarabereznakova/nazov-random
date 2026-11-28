@@ -6,10 +6,23 @@ and pluggable **learning modules** (flashcards, quiz).
 
 The architecture plan lives in [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
 
+## Repository layout
+
+```
+code/    the application — everything runnable lives here
+docs/    architecture plan
+```
+
+Every command below is run from `code/`.
+
 ## Run it with Docker
 
 Everything — Postgres with `pgvector`, migrations and the app — comes up with
 one command. Nothing but Docker is required on the host.
+
+```bash
+cd code
+```
 
 ```bash
 docker compose up --build -d
@@ -48,6 +61,10 @@ OPENAI_API_KEY=sk-... MOCK_AI=0 AUTH_SECRET=$(openssl rand -base64 32) docker co
 ```
 
 ## Run it locally (without Docker for the app)
+
+```bash
+cd code
+```
 
 ```bash
 npm install
@@ -108,6 +125,8 @@ MOCK_AI="0"
 6. Back as the teacher: the course page shows how many learners started it.
 
 ## Architecture
+
+All paths below are relative to `code/`.
 
 ```
 app/
@@ -201,6 +220,8 @@ Nothing in `lib/` or `app/` changes. `modules/quiz` was built this way as a test
 that the contract holds.
 
 ## Verification
+
+From `code/`:
 
 ```bash
 npm test

@@ -31,6 +31,9 @@ Deliberate separation of *input* vs *knowledge* data is the core architectural i
 
 ## Architecture
 
+> The application was subsequently moved into `code/`; every path in this
+> section is relative to that directory.
+
 ### Layering
 
 ```
