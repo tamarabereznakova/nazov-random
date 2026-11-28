@@ -64,7 +64,11 @@ export const askModule = defineModule<AskConfig, AskPayload, AskProgress>({
 
   // the conversation so far, rendered with the page — no spinner, and no
   // server action fired from an effect while the page is still loading
-  loadInitialData: async (ctx) => ({ items: await ctx.questions.thread() }),
+  loadInitialData: async (ctx) => ({
+    items: await ctx.questions.thread(),
+    // teachers get a way to the questions students send them
+    questionsHref: ctx.viewerCanTeach ? `/courses/${ctx.courseId}/questions` : undefined,
+  }),
 
   actions: {
     /** The learner's conversation so far. Read access, so a teacher can read
@@ -85,6 +89,13 @@ export const askModule = defineModule<AskConfig, AskPayload, AskProgress>({
       access: "write",
       input: escalateInputSchema,
       run: async (ctx, { questionId }) => {
+        // a teacher trying the module has no teacher to send it to (and the
+        // Questions page shows students' questions only)
+        if (ctx.viewerCanTeach) {
+          throw new ModuleActionError(
+            "You teach this course, so there's no teacher to send this to. Questions students send you arrive on the course's Questions page.",
+          );
+        }
         if (!ctx.config.allowEscalation) {
           throw new ModuleActionError(
             "Sending questions to the teacher is switched off for this module.",

@@ -28,6 +28,7 @@ export interface ModuleRendererProps {
   onProgress(next: unknown): void;
   runAction(name: string, input?: unknown): Promise<unknown>;
   initialData?: unknown;
+  viewer?: { canTeach: boolean };
   readOnly?: boolean;
 }
 

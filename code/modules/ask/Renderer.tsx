@@ -14,8 +14,8 @@ import type { RendererProps } from "@/lib/modules/types";
 import type { ThreadItem } from "@/lib/questions/types";
 import {
   MAX_QUESTION_LENGTH,
+  askInitialDataSchema,
   itemResultSchema,
-  threadResultSchema,
   type AskPayload,
   type AskProgress,
 } from "./schema";
@@ -39,11 +39,14 @@ export function AskRenderer({
   payload,
   runAction,
   initialData,
+  viewer,
   readOnly,
 }: RendererProps<AskPayload, AskProgress>) {
-  const [items, setItems] = useState<ThreadItem[]>(
-    () => threadResultSchema.safeParse(initialData).data?.items ?? [],
-  );
+  const initial = askInitialDataSchema.safeParse(initialData).data;
+  const [items, setItems] = useState<ThreadItem[]>(() => initial?.items ?? []);
+  // A teacher can try a class Ask module, but has no teacher to escalate to:
+  // they get a teacher's wording and no "Ask my teacher" button.
+  const isTeacher = viewer?.canTeach === true;
   const [draft, setDraft] = useState("");
   /** the question currently being answered, shown while we wait */
   const [pending, setPending] = useState<string | null>(null);
@@ -103,12 +106,28 @@ export function AskRenderer({
           <MessageCircleQuestion className="mt-0.5 h-5 w-5 shrink-0" />
           {payload.intro}
         </p>
-        <p className="mt-2 text-sm text-blue-900 dark:text-blue-200">
-          Answers come only from your course material, and show where they come from.
-          {payload.allowEscalation &&
-            " If something isn't covered, you can pass the question to your teacher."}{" "}
-          Your teacher can see the questions asked here.
-        </p>
+        {isTeacher ? (
+          <p className="mt-2 text-sm text-blue-900 dark:text-blue-200">
+            You&apos;re seeing this as a teacher. Try questions here the way your students
+            would — answers come only from the course material. Questions students send to
+            you arrive on the{" "}
+            {initial?.questionsHref ? (
+              <a href={initial.questionsHref} className="font-medium underline">
+                Questions page
+              </a>
+            ) : (
+              "Questions page"
+            )}
+            .
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-blue-900 dark:text-blue-200">
+            Answers come only from your course material, and show where they come from.
+            {payload.allowEscalation &&
+              " If something isn't covered, you can pass the question to your teacher."}{" "}
+            Your teacher can see the questions asked here.
+          </p>
+        )}
       </div>
 
       {empty &&
@@ -144,7 +163,8 @@ export function AskRenderer({
             <Exchange
               key={item.id}
               item={item}
-              canEscalate={payload.allowEscalation && !readOnly}
+              canEscalate={payload.allowEscalation && !readOnly && !isTeacher}
+              teacherView={isTeacher}
               escalating={escalatingId === item.id}
               onEscalate={() => void escalate(item.id)}
             />
@@ -215,11 +235,14 @@ function QuestionBubble({ text }: { text: string }) {
 function Exchange({
   item,
   canEscalate,
+  teacherView,
   escalating,
   onEscalate,
 }: {
   item: ThreadItem;
   canEscalate: boolean;
+  /** Worded for a teacher: no "your teacher", and a hint about gaps instead. */
+  teacherView: boolean;
   escalating: boolean;
   onEscalate(): void;
 }) {
@@ -282,9 +305,19 @@ function Exchange({
           </div>
         )}
 
+        {teacherView && item.status === "AI_ANSWERED" && !item.answerable && (
+          <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            The course material doesn&apos;t seem to cover this — worth adding if students
+            ask it too.
+          </p>
+        )}
+
         {item.status === "ESCALATED" && (
           <p className="mt-3 flex items-center gap-1.5 text-sm text-amber-800 dark:text-amber-300">
-            <Hand className="h-4 w-4" /> Sent to your teacher — their answer will appear here.
+            <Hand className="h-4 w-4" />
+            {teacherView
+              ? "Sent to the teacher — answer it on the Questions page."
+              : "Sent to your teacher — their answer will appear here."}
           </p>
         )}
       </div>
@@ -292,7 +325,7 @@ function Exchange({
       {item.status === "TEACHER_ANSWERED" && item.teacherAnswer && (
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-950/40">
           <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-emerald-800 uppercase dark:text-emerald-300">
-            <UserRound className="h-4 w-4" /> Your teacher answered
+            <UserRound className="h-4 w-4" /> {teacherView ? "Teacher's answer" : "Your teacher answered"}
           </p>
           <p className="mt-1.5 text-sm whitespace-pre-wrap text-emerald-950 dark:text-emerald-50">
             {item.teacherAnswer}

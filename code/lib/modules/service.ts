@@ -211,7 +211,10 @@ interface ContextInstance {
 }
 
 /** One place that turns an instance into a module's sandbox. */
-async function contextFor(instance: ContextInstance, learnerId: string, writable: boolean) {
+async function contextFor(
+  instance: ContextInstance,
+  who: { learnerId: string; viewerCanTeach: boolean; writable: boolean },
+) {
   const learningModule = getModule(instance.moduleType);
   const content = await getLatestContent(instance.id);
   const payload = content ? learningModule.payloadSchema.safeParse(content.payload) : null;
@@ -221,8 +224,7 @@ async function contextFor(instance: ContextInstance, learnerId: string, writable
     moduleInstanceId: instance.id,
     // same rule as generation: only material that belongs to this course
     documentIds: await filterCourseDocumentIds(instance.courseId, instance.sourceDocumentIds),
-    learnerId,
-    writable,
+    ...who,
     config: learningModule.configSchema.parse(instance.config),
     payload: payload?.success ? payload.data : null,
   });
@@ -236,10 +238,15 @@ async function contextFor(instance: ContextInstance, learnerId: string, writable
 export async function loadModuleInitialData(opts: {
   instance: ContextInstance;
   learnerId: string;
+  viewerCanTeach: boolean;
 }): Promise<unknown> {
   const learningModule = getModule(opts.instance.moduleType);
   if (!learningModule.loadInitialData) return undefined;
-  const { ctx } = await contextFor(opts.instance, opts.learnerId, false);
+  const { ctx } = await contextFor(opts.instance, {
+    learnerId: opts.learnerId,
+    viewerCanTeach: opts.viewerCanTeach,
+    writable: false,
+  });
   return learningModule.loadInitialData(ctx);
 }
 
@@ -253,6 +260,7 @@ export async function loadModuleInitialData(opts: {
 export async function runModuleAction(opts: {
   instance: ContextInstance;
   learnerId: string;
+  viewerCanTeach: boolean;
   writable: boolean;
   name: string;
   input: unknown;
@@ -268,11 +276,11 @@ export async function runModuleAction(opts: {
   const input = action.input.safeParse(opts.input);
   if (!input.success) throw new ModuleActionError(input.error.issues[0].message);
 
-  const { ctx, emitted } = await contextFor(
-    opts.instance,
-    opts.learnerId,
-    opts.writable && action.access === "write",
-  );
+  const { ctx, emitted } = await contextFor(opts.instance, {
+    learnerId: opts.learnerId,
+    viewerCanTeach: opts.viewerCanTeach,
+    writable: opts.writable && action.access === "write",
+  });
 
   const result = await action.run(ctx, input.data);
 

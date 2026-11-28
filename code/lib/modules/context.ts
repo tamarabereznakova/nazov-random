@@ -55,6 +55,7 @@ export function createActionContext<TConfig, TPayload>(opts: {
   moduleInstanceId: string;
   documentIds: string[];
   learnerId: string;
+  viewerCanTeach: boolean;
   writable: boolean;
   config: TConfig;
   payload: TPayload | null;
@@ -65,6 +66,7 @@ export function createActionContext<TConfig, TPayload>(opts: {
     courseId: opts.courseId,
     moduleInstanceId: opts.moduleInstanceId,
     learnerId: opts.learnerId,
+    viewerCanTeach: opts.viewerCanTeach,
     config: opts.config,
     payload: opts.payload,
     search: (query, limit) =>

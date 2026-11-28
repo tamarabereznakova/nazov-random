@@ -341,7 +341,7 @@ async function main() {
   );
 
   const act = (learnerId: string, name: string, input: unknown, writable = true) =>
-    runModuleAction({ instance: askInstance, learnerId, writable, name, input });
+    runModuleAction({ instance: askInstance, learnerId, writable, name, input, viewerCanTeach: false });
 
   const asked = await act(learner.id, "ask", { question: "What happens in the Calvin cycle?" });
   const item = (asked.result as { item: ThreadItem }).item;
@@ -351,7 +351,11 @@ async function main() {
 
   const thread = (await act(learner.id, "thread", {})).result as { items: ThreadItem[] };
   check("the thread returns the question", thread.items.some((q) => q.id === item.id));
-  const initial = (await loadModuleInitialData({ instance: askInstance, learnerId: learner.id })) as {
+  const initial = (await loadModuleInitialData({
+    instance: askInstance,
+    learnerId: learner.id,
+    viewerCanTeach: false,
+  })) as {
     items: ThreadItem[];
   };
   check(
@@ -372,6 +376,19 @@ async function main() {
   check(
     "a student cannot escalate someone else's question",
     await refused(() => act(student.id, "escalate", { questionId: item.id })),
+  );
+  check(
+    "a teacher trying the module cannot 'ask the teacher'",
+    await refused(() =>
+      runModuleAction({
+        instance: askInstance,
+        learnerId: teacher.id,
+        viewerCanTeach: true,
+        writable: true,
+        name: "escalate",
+        input: { questionId: item.id },
+      }),
+    ),
   );
 
   const escalated = (await act(learner.id, "escalate", { questionId: item.id })).result as {

@@ -127,11 +127,11 @@ export function scopedInbox(scope: {
 // ------------------------------------------------------------ teacher side
 
 /**
- * Everything a course's teachers see on the Questions page. Questions from the
- * course's own teachers (trying a module out) are left out, so the page is
- * about students only.
+ * Questions asked by the course's students. A teacher trying a module out
+ * asks questions too; leaving those out everywhere — the list AND the
+ * "waiting" count — keeps the badge and the page telling the same story.
  */
-export async function getCourseQuestions(courseId: string) {
+async function studentQuestionsWhere(courseId: string): Promise<Prisma.QuestionWhereInput> {
   const course = await prisma.course.findUniqueOrThrow({
     where: { id: courseId },
     select: {
@@ -140,9 +140,13 @@ export async function getCourseQuestions(courseId: string) {
     },
   });
   const teacherIds = [course.ownerId, ...course.enrollments.map((e) => e.userId)];
+  return { courseId, userId: { notIn: teacherIds } };
+}
 
+/** Everything a course's teachers see on the Questions page — students only. */
+export async function getCourseQuestions(courseId: string) {
   const rows = await prisma.question.findMany({
-    where: { courseId, userId: { notIn: teacherIds } },
+    where: await studentQuestionsWhere(courseId),
     orderBy: { createdAt: "desc" },
     take: 300,
     select: {
@@ -165,10 +169,10 @@ export async function getCourseQuestions(courseId: string) {
 
 export type CourseQuestion = Awaited<ReturnType<typeof getCourseQuestions>>[number];
 
-/** How many escalated questions wait for a teacher in a course. */
+/** How many students' escalated questions wait for a teacher in a course. */
 export async function countWaitingQuestions(courseId: string): Promise<number> {
   return prisma.question.count({
-    where: { courseId, status: QuestionStatus.ESCALATED },
+    where: { ...(await studentQuestionsWhere(courseId)), status: QuestionStatus.ESCALATED },
   });
 }
 

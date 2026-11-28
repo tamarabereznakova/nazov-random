@@ -199,7 +199,7 @@ export async function callModuleAction(
   name: string,
   input: unknown,
 ): Promise<ModuleActionResponse> {
-  const { user, instance, canRecordProgress, progressUserId } =
+  const { user, instance, canTeach, canRecordProgress, progressUserId } =
     await loadModuleForViewer(moduleInstanceId);
 
   try {
@@ -209,6 +209,7 @@ export async function callModuleAction(
       input,
       writable: canRecordProgress,
       learnerId: canRecordProgress ? user.id : progressUserId,
+      viewerCanTeach: canTeach,
     });
     return { ok: true, result, rewards: hasRewards(rewards) ? rewards : undefined };
   } catch (err) {

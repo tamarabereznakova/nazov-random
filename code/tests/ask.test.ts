@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ModuleActionError, type ActionContext } from "@/lib/modules/types";
 import { citedPassages, excerptOf, renumberMarkers } from "@/modules/ask/citations";
 import { askModule } from "@/modules/ask/module";
-import { MAX_QUESTION_LENGTH, askInputSchema } from "@/modules/ask/schema";
+import {
+  MAX_QUESTION_LENGTH,
+  askInputSchema,
+  type AskConfig,
+  type AskPayload,
+} from "@/modules/ask/schema";
 import { NOT_COVERED, topicsFromQuestions } from "@/lib/questions/topics";
 
 describe("citations", () => {
@@ -55,6 +61,38 @@ describe("ask module", () => {
     expect(actions.thread.access).toBe("read");
     expect(actions.ask.access).toBe("write");
     expect(actions.escalate.access).toBe("write");
+  });
+
+  it("does not let a teacher 'ask the teacher' — there is no one to send it to", async () => {
+    const escalate = vi.fn();
+    const ctx = {
+      viewerCanTeach: true,
+      config: { allowEscalation: true, answerStyle: "short" },
+      questions: { escalate },
+    } as unknown as ActionContext<AskConfig, AskPayload>;
+
+    await expect(
+      askModule.actions!.escalate.run(ctx, { questionId: "q1" }),
+    ).rejects.toBeInstanceOf(ModuleActionError);
+    expect(escalate).not.toHaveBeenCalled();
+  });
+
+  it("gives a teacher, and only a teacher, the way to the Questions page", async () => {
+    const ctx = (viewerCanTeach: boolean) =>
+      ({
+        viewerCanTeach,
+        courseId: "c1",
+        questions: { thread: async () => [] },
+      }) as unknown as ActionContext<AskConfig, AskPayload>;
+
+    expect(await askModule.loadInitialData!(ctx(true))).toEqual({
+      items: [],
+      questionsHref: "/courses/c1/questions",
+    });
+    expect(await askModule.loadInitialData!(ctx(false))).toEqual({
+      items: [],
+      questionsHref: undefined,
+    });
   });
 
   it("defaults to short answers with escalation on", () => {

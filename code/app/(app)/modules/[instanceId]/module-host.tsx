@@ -20,6 +20,7 @@ export function ModuleHost({
   payload: initialPayload,
   initialProgress,
   initialData,
+  canTeach,
   readOnly,
 }: {
   moduleInstanceId: string;
@@ -28,6 +29,8 @@ export function ModuleHost({
   initialProgress: unknown;
   /** From the module's loadInitialData, read on the server. */
   initialData?: unknown;
+  /** The viewer teaches this course, so modules can show a teacher's view. */
+  canTeach: boolean;
   readOnly?: boolean;
 }) {
   const [saved, setSaved] = useState(initialProgress);
@@ -91,6 +94,7 @@ export function ModuleHost({
         onProgress={handleProgress}
         runAction={runAction}
         initialData={initialData}
+        viewer={{ canTeach }}
         readOnly={readOnly}
       />
       <RewardToast rewards={rewards} onDone={clearRewards} />

@@ -54,7 +54,7 @@ export default async function ModulePage({
     getProgress(instance.id, progressUserId),
     // e.g. the Ask conversation so far — read on the server so the first paint
     // already has it, instead of the browser fetching it after load
-    loadModuleInitialData({ instance, learnerId: progressUserId }),
+    loadModuleInitialData({ instance, learnerId: progressUserId, viewerCanTeach: canTeach }),
   ]);
 
   const payload = content ? learningModule.payloadSchema.safeParse(content.payload) : null;
@@ -164,6 +164,7 @@ export default async function ModulePage({
           }
           initialProgress={progressValue}
           initialData={initialData}
+          canTeach={canTeach}
           readOnly={!canRecordProgress}
         />
       )}

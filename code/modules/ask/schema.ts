@@ -41,6 +41,12 @@ export const escalateInputSchema = z.object({ questionId: z.string().min(1) });
 export const threadResultSchema = z.object({ items: z.array(threadItemSchema) });
 export const itemResultSchema = z.object({ item: threadItemSchema });
 
+/** What loadInitialData hands the Renderer: the thread, plus — for a
+ *  teacher — where students' escalated questions can be answered. */
+export const askInitialDataSchema = threadResultSchema.extend({
+  questionsHref: z.string().optional(),
+});
+
 export type AskConfig = z.infer<typeof askConfigSchema>;
 export type AskPayload = z.infer<typeof askPayloadSchema>;
 export type AskProgress = z.infer<typeof askProgressSchema>;

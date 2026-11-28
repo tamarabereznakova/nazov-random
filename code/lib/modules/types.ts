@@ -59,6 +59,12 @@ export interface ActionContext<TConfig = unknown, TPayload = unknown> {
    * teacher opens a student's private module, read-only.
    */
   learnerId: string;
+  /**
+   * The signed-in viewer teaches this course (owner, co-teacher or admin).
+   * A teacher may try a shared module, but some things make no sense for
+   * them — Ask's "send this to my teacher", for one.
+   */
+  viewerCanTeach: boolean;
   config: TConfig;
   /** Latest generated content, or null when nothing was generated yet. */
   payload: TPayload | null;
@@ -128,6 +134,12 @@ export interface RendererProps<TPayload, TProgress> {
   runAction(name: string, input?: unknown): Promise<unknown>;
   /** What the module's `loadInitialData` returned, already on first paint. */
   initialData?: unknown;
+  /**
+   * Who is looking. `canTeach` is true for the course's teachers and admins,
+   * so a module can show them a teacher's view instead of a student's.
+   * Undefined means: render as for a learner.
+   */
+  viewer?: { canTeach: boolean };
   readOnly?: boolean;
 }
 
