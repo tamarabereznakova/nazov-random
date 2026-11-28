@@ -20,6 +20,9 @@ export interface GenerateContext {
   concepts(): Promise<
     { id: string; name: string; definition: string; importance: number }[]
   >;
+  /** The signed-in learner's mastery (0-1) by concept id; a missing entry
+   *  means the concept was never practised. */
+  getMastery(): Promise<Record<string, number>>;
   /** Titles and summaries of the selected documents. */
   documents(): Promise<{ id: string; title: string; summary: string }[]>;
   ai: {
@@ -90,6 +93,17 @@ export interface LearningModule<
   generate(ctx: GenerateContext, config: TConfig): Promise<TPayload>;
   Renderer: ComponentType<RendererProps<TPayload, TProgress>>;
   summarizeProgress(progress: TProgress, payload: TPayload): ProgressSummary;
+
+  /**
+   * Optional hook: per-concept mastery (0-1) derived from a just-saved
+   * progress state. Concepts are matched by name against the payload. A
+   * module that does not track per-topic performance omits this and mastery
+   * is simply never written for it.
+   */
+  masteryFromProgress?(
+    progress: TProgress,
+    payload: TPayload,
+  ): Map<string, number>;
 }
 
 /** Helper that preserves inference when declaring a module. */

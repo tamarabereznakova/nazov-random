@@ -46,7 +46,9 @@ export const weakspotsModule = defineModule<
     },
   ],
 
-  // valid under the progress union: matches the flashcards shape
+  // flashcards-shaped: valid under the progress union, and the right default
+  // when practiceType is flashcards. For quiz practice the host page replaces
+  // it — see moduleInitialProgress below.
   initialProgress: { lastIndex: 0, known: [], unknown: [] },
 
   generate: generateWeakspots,

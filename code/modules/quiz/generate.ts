@@ -18,6 +18,7 @@ const modelOutputSchema = z.object({
         options: z.array(z.string().min(1)).min(2).max(5),
         correctIndex: z.number().int().min(0),
         explanation: z.string().optional(),
+        conceptName: z.string().optional(),
       }),
     )
     .min(1),
@@ -27,7 +28,11 @@ export async function generateQuiz(
   ctx: GenerateContext,
   config: QuizConfig,
 ): Promise<QuizPayload> {
-  const [documents, chunks] = await Promise.all([ctx.documents(), ctx.sample(20)]);
+  const [documents, chunks, concepts] = await Promise.all([
+    ctx.documents(),
+    ctx.sample(20),
+    ctx.concepts(),
+  ]);
 
   if (chunks.length === 0) {
     throw new Error(
@@ -38,6 +43,11 @@ export async function generateQuiz(
   const material = chunks
     .map((c) => `--- ${c.documentTitle}\n${c.content}`)
     .join("\n\n");
+
+  const conceptList = concepts
+    .slice(0, 30)
+    .map((c) => `- ${c.name}: ${c.definition}`)
+    .join("\n");
 
   const result = await ctx.ai.structured({
     schemaName: "quiz",
@@ -53,8 +63,13 @@ export async function generateQuiz(
           config.explanations
             ? "Include a one-sentence explanation for each answer."
             : "Omit explanations.",
+          conceptList
+            ? `\nKey concepts already extracted (tag each question with the conceptName it tests, using one of these names):\n${conceptList}`
+            : "",
           `\nMaterial:\n"""\n${material.slice(0, 28_000)}\n"""`,
-        ].join("\n"),
+        ]
+          .filter(Boolean)
+          .join("\n"),
       },
     ],
     mock: () => ({
@@ -71,6 +86,7 @@ export async function generateQuiz(
           explanation: config.explanations
             ? "[MOCK_AI] Placeholder explanation."
             : undefined,
+          conceptName: concepts[i % Math.max(concepts.length, 1)]?.name,
         };
       }),
     }),

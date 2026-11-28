@@ -153,6 +153,7 @@ export async function saveProgressAction(moduleInstanceId: string, state: unknow
     moduleInstanceId,
     userId: user.id,
     moduleType: instance.moduleType,
+    courseId: instance.courseId,
     state,
   });
 }
