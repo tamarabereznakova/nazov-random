@@ -7,3 +7,7 @@
 - Concepts like "Because" make no sense, the teacher should be able to fix them.
 - Grey text on black is hard to read.
 - Make UI less scary :)
+
+
+/remarks by Val
+- make code easier to read, add comments maybe
