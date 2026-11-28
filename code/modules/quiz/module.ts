@@ -68,4 +68,23 @@ export const quizModule = defineModule<QuizConfig, QuizPayload, QuizProgress>({
       percent: Math.round((correct / total) * 100),
     };
   },
+
+  // mastery accrues only on a submitted attempt: a wrong answer seen
+  // mid-thought is not evidence of a weak topic, a submitted one is
+  masteryFromProgress(progress, payload) {
+    if (!progress.submitted) return new Map();
+
+    const scores = new Map<string, number>();
+    for (const [i, q] of payload.questions.entries()) {
+      if (!q.conceptName) continue;
+      const answeredCorrectly = progress.answers[String(i)] === q.correctIndex;
+      const previous = scores.get(q.conceptName);
+      // multiple questions per topic: any wrong answer marks it unmastered
+      scores.set(
+        q.conceptName,
+        previous === 0 || !answeredCorrectly ? 0 : 1,
+      );
+    }
+    return scores;
+  },
 });

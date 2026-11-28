@@ -65,4 +65,18 @@ export const flashcardsModule = defineModule<
       percent: Math.round((progress.known.length / total) * 100),
     };
   },
+
+  // known = mastered, unknown = not; unseen cards contribute nothing
+  masteryFromProgress(progress, payload) {
+    const scores = new Map<string, number>();
+    for (const [i, card] of payload.cards.entries()) {
+      if (!card.conceptName) continue;
+      if (progress.known.includes(i)) {
+        scores.set(card.conceptName, 1);
+      } else if (progress.unknown.includes(i)) {
+        scores.set(card.conceptName, 0);
+      }
+    }
+    return scores;
+  },
 });

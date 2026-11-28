@@ -11,6 +11,7 @@ export const quizQuestionSchema = z.object({
   options: z.array(z.string().min(1)).min(2).max(5),
   correctIndex: z.number().int().min(0),
   explanation: z.string().optional(),
+  conceptName: z.string().optional().describe("Concept this question tests"),
   sourceChunkIds: z.array(z.string()).default([]),
 });
 

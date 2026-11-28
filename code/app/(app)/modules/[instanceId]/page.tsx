@@ -4,7 +4,11 @@ import { ArrowLeft, Eye } from "lucide-react";
 import { ForbiddenError } from "@/lib/auth/guards";
 import { loadModuleForViewer } from "@/lib/modules/access";
 import { getModule, hasModule } from "@/lib/modules/registry";
-import { getLatestContent, getProgress } from "@/lib/modules/service";
+import {
+  getLatestContent,
+  getProgress,
+  moduleInitialProgress,
+} from "@/lib/modules/service";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { ModuleHost } from "./module-host";
 import { ModuleControls } from "./module-controls";
@@ -146,7 +150,9 @@ export default async function ModulePage({
           moduleType={instance.moduleType}
           payload={payload.data}
           initialProgress={
-            progress?.success ? progress.data : learningModule.initialProgress
+            progress?.success
+              ? progress.data
+              : moduleInitialProgress(instance.moduleType, payload.data)
           }
           readOnly={!canRecordProgress}
         />

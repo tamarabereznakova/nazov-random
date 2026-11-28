@@ -1,4 +1,6 @@
 import { ai } from "@/lib/ai/client";
+import { prisma } from "@/lib/db";
+import { requireUser } from "@/lib/auth/guards";
 import {
   getConcepts,
   getDocuments,
@@ -31,6 +33,14 @@ export function createGenerateContext(opts: {
     async documents() {
       const rows = await getDocuments(documentIds);
       return rows.map((d) => ({ id: d.id, title: d.title, summary: d.summary }));
+    },
+    async getMastery() {
+      const user = await requireUser();
+      const rows = await prisma.topicMastery.findMany({
+        where: { userId: user.id, conceptId: { in: (await getConcepts(documentIds)).map((c) => c.id) } },
+        select: { conceptId: true, score: true },
+      });
+      return Object.fromEntries(rows.map((r) => [r.conceptId, r.score]));
     },
     ai: {
       mocked: () => ai.isMocked(),

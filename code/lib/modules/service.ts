@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { ai } from "@/lib/ai/client";
 import { filterCourseDocumentIds } from "@/lib/knowledge";
 import { createGenerateContext } from "./context";
+import { updateMasteryFromProgress } from "./mastery";
 import { getModule } from "./registry";
 
 /**
@@ -112,6 +113,26 @@ export async function generateModuleContent(moduleInstanceId: string) {
   }
 }
 
+/**
+ * The progress shape a module starts with for a given payload.
+ *
+ * Needed because a module's progress schema can be a union (weakspots
+ * delegates to flashcards or quiz), so a single static initialProgress cannot
+ * be right for every payload. Matching on the payload — the thing the
+ * renderer actually receives — keeps the two sides in step.
+ */
+export function moduleInitialProgress(
+  moduleType: string,
+  payload: unknown,
+): unknown {
+  if (moduleType === "weakspots" && payload && typeof payload === "object") {
+    return "questions" in payload
+      ? { answers: {}, submitted: false }
+      : { lastIndex: 0, known: [], unknown: [] };
+  }
+  return getModule(moduleType).initialProgress;
+}
+
 /** Latest generation of content for an instance, or null if never generated. */
 export async function getLatestContent(moduleInstanceId: string) {
   return prisma.moduleContent.findFirst({
@@ -131,6 +152,7 @@ export async function saveProgress(opts: {
   moduleInstanceId: string;
   userId: string;
   moduleType: string;
+  courseId?: string;
   state: unknown;
 }) {
   const learningModule = getModule(opts.moduleType);
@@ -143,7 +165,7 @@ export async function saveProgress(opts: {
     score = learningModule.summarizeProgress(parsed, payload).percent;
   }
 
-  return prisma.moduleProgress.upsert({
+  const saved = await prisma.moduleProgress.upsert({
     where: {
       moduleInstanceId_userId: {
         moduleInstanceId: opts.moduleInstanceId,
@@ -158,6 +180,19 @@ export async function saveProgress(opts: {
     },
     update: { state: parsed as object, score },
   });
+
+  // mastery after the progress row: a failure here must not lose the save
+  if (opts.courseId) {
+    await updateMasteryFromProgress({
+      moduleInstanceId: opts.moduleInstanceId,
+      moduleType: opts.moduleType,
+      userId: opts.userId,
+      courseId: opts.courseId,
+      state: opts.state,
+    }).catch((err) => console.error("[mastery] update failed:", err));
+  }
+
+  return saved;
 }
 
 export { ModuleStatus };
