@@ -1,6 +1,6 @@
 # Module Outlines: AI Learning Platform
 
-Companion to the Project Plan. All modules implement the `LearningModule` contract (`key`, `configSchema`, `payloadSchema`, `progressSchema`, `generate`, `Renderer`, `summarizeProgress`). Modules only get the knowledge API and the AI connector. They cannot touch the DB directly.
+Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `LearningModule` contract (`key`, `configSchema`, `payloadSchema`, `progressSchema`, `generate`, `Renderer`, `summarizeProgress`). Modules only get the knowledge API and the AI connector. They cannot touch the DB directly.
 
 ## 1. Overview
 
@@ -13,8 +13,10 @@ Companion to the Project Plan. All modules implement the `LearningModule` contra
 | `ask` | Follow-up questions answered from the materials, with "ask the teacher" | doplnkové otázky | Later |
 | `weakspots` | Targeted practice on the topics a student keeps getting wrong | weak spots | Later |
 | `tasks` | Teacher-defined specific assignments with submissions | špecifické úlohy | Later |
+| gamification | XP, levels, daily streaks, achievements and leaderboard, driven by events from the other modules | leaderboard, daily streak, achievementy, levely | After flashcards and quiz |
+| moodle | Moodle login (LTI 1.3), role and course mapping, grade passback to the Moodle gradebook | moodle login, hodnotenie | Later (optional for the hackathon) |
 
-Not modules (platform services, see section 4): text-to-speech, gamification (XP, streak, achievements, levels, leaderboard), Moodle login, material upload and ingestion.
+`gamification` and `moodle` are service modules (sections 2.8 and 2.9): they generate no content and react to events from the other modules. Not modules (platform services, see section 4): text-to-speech, material upload and ingestion.
 
 ## 2. Module outlines
 
@@ -86,6 +88,49 @@ Not modules (platform services, see section 4): text-to-speech, gamification (XP
 - **Renderer:** instructions, submission box, grade and feedback view. Teacher view lists submissions.
 - **Later:** grade passback to Moodle.
 
+### 2.8 `gamification` (service module)
+
+- **Purpose:** keep students studying with XP, levels, daily streaks, achievements and a course leaderboard.
+- **Type:** service module. It generates no content and has no deck of its own. It listens to the common progress event from every other module (`card_reviewed`, `quiz_submitted`, `task_submitted`, `summary_viewed`), so adding a new learning module never requires editing it.
+- **Config (per course):** `{ xpRules: Record<eventType, number>, dailyXpCap, streakTimezone, leaderboardEnabled, leaderboardPeriod: "week" | "all", anonymousByDefault, enabledAchievements[] }`
+- **Data:**
+  - `XpEvent` (userId, courseId, type, amount, refId, createdAt), an append-only ledger.
+  - `UserStats` (userId, xp, level, currentStreak, longestStreak, lastActiveDate, timezone, leaderboardOptOut).
+  - `Achievement` (code, name, criteria JSON) and `UserAchievement` (userId, code, earnedAt).
+- **Rules:**
+  - Level is a pure function of XP, e.g. `floor(sqrt(xp / 100))`, so it needs no extra storage.
+  - A streak day counts when the student has at least one event on that date in their own timezone.
+  - XP is idempotent per `(userId, type, refId)`, so reloading a deck cannot farm points. A daily cap per event type limits abuse.
+  - Achievements are rule objects `{ code, event, condition }`, for example `first_deck_completed`, `streak_7`, `quiz_90_percent`.
+- **Public API:** `getStats(userId)`, `getLeaderboard(courseId, period)`, `listAchievements(userId)`, `setLeaderboardOptOut(userId, value)`.
+- **Renderer / UI:** XP, level and streak widget in the app header, per-course leaderboard page (top N plus the student's own rank), achievement toast on unlock, and a teacher toggle for the leaderboard.
+- **Privacy:** opt-out or pseudonym option, because leaderboards can demotivate weaker students and carry GDPR implications.
+- **Scale path:** leaderboard as a plain SQL query for the hackathon, Redis sorted sets (`ZINCRBY`, one per course and period) later. Postgres stays the source of truth.
+- **Events emitted:** `level_up`, `achievement_unlocked`, `streak_broken`.
+- **Phase:** after the progress event bus exists (flashcards and quiz already emit events).
+
+### 2.9 `moodle` (service module)
+
+- **Purpose:** students and teachers log in from Moodle with no extra password, and results flow back to the Moodle gradebook.
+- **Type:** service module behind an `LmsAdapter` interface (`launch`, `mapRoles`, `syncRoster`, `passbackGrade`), so Canvas or another LMS can be added later. Credentials login stays as the fallback, and the module is switched on with an env flag (`MOODLE_ENABLED`).
+- **Features:**
+  1. **LTI 1.3 launch:** Moodle opens the platform, the module validates the signed token, finds or creates the user, and starts a normal Auth.js session.
+  2. **Role mapping:** Instructor becomes `TEACHER`, Learner becomes `STUDENT`, Administrator becomes `ADMIN` (configurable `roleMap`).
+  3. **Course mapping:** the first launch from a Moodle course creates or links a `Course`, and enrolls the user.
+  4. **Grade passback (LTI AGS):** a quiz score or a graded task is sent to the Moodle line item linked to that module instance.
+  5. **Roster sync (NRPS, optional):** import names and roles for a course.
+- **Config (per Moodle platform):** `{ issuer, clientId, deploymentId, authUrl, tokenUrl, jwksUrl, roleMap, gradePassback: boolean }`. Per module instance, the teacher can choose "send grade to Moodle" and which score to send.
+- **Data:** `LmsPlatform` (config above), `LmsLink` (moodleUserId, moodleCourseId, userId, courseId, lineItemUrl), and short-lived launch state and nonces.
+- **Routes:** `POST /api/lti/login` (OIDC initiation), `POST /api/lti/launch`, `GET /api/lti/jwks`.
+- **Public API:** `handleLaunch`, `linkCourse`, `linkModuleInstance(instanceId, lineItemUrl)`, `sendGrade(userId, instanceId, score)`, `syncRoster(courseId)`.
+- **Events consumed:** `quiz_submitted`, `task_graded`. **Events emitted:** `moodle.user_linked`, `moodle.grade_sent`, `moodle.grade_failed` (retried with backoff).
+- **Security:**
+  - Verify the token signature against the platform's JWKS, plus `nonce`, `state`, issuer, audience and deployment id.
+  - Take roles only from a verified launch, never from client input.
+  - Moodle often loads the tool in an iframe, so session cookies need `SameSite=None; Secure`, or the launch should open in a new window.
+- **Risks:** a Moodle admin must register the tool, and LTI debugging is slow. Test against a local Moodle in Docker. Hackathon fallback: a stub adapter that simulates a launch and logs grade passback calls.
+- **Phase:** later. Depends on `identity`, `courses` and the grade-producing modules (`quiz`, `tasks`).
+
 ## 3. Shared module conventions
 
 - Every generated item carries `sourceChunkIds` so output is auditable.
@@ -102,9 +147,9 @@ These are platform-level, not modules. Flagging them so the plan can be updated 
 2. **Progress event bus.** A small in-process event emitter fed by `ModuleProgress` saves. Gamification and weak spots consume it, so modules never need to know about either.
 3. **Mastery table.** `TopicMastery (userId, conceptId, score, updatedAt)`, updated from events. Required by `weakspots` and by weighting quizzes.
 4. **Teacher inbox.** `Question (userId, courseId, text, aiAnswer, status, teacherAnswer)`. Required by `ask`. Teacher answers can optionally be saved back as knowledge chunks.
-5. **Gamification service.** `XpEvent` ledger, `UserStats` (xp, level, streak), achievements, and a course leaderboard (Redis sorted set, or a plain SQL query for the hackathon). Include a leaderboard opt-out.
+5. **Gamification service (now module 2.8).** `XpEvent` ledger, `UserStats` (xp, level, streak), achievements, and a course leaderboard (Redis sorted set, or a plain SQL query for the hackathon). Include a leaderboard opt-out.
 6. **TTS service in `lib/ai`.** `speak(text, voice)` returning a cached audio file, keyed by a hash of text and voice. Used by `explainer`, `summary` and anything else with a "listen" button.
-7. **Moodle login.** The plan uses Credentials-only auth. If Moodle SSO is still wanted, it needs an LTI 1.3 adapter in `lib/auth` and role mapping from Moodle.
+7. **Moodle login (now module 2.9).** The plan uses Credentials-only auth. If Moodle SSO is still wanted, it needs an LTI 1.3 adapter in `lib/auth` and role mapping from Moodle.
 
 ## 5. Suggested build order
 
