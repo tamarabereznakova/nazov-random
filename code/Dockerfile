@@ -51,7 +51,14 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/lib ./lib
 
-RUN mkdir -p /app/storage
+# The same uid/gid as the runtime image's `nextjs` user. The seed job runs as
+# this user (see docker-compose.yml), so the files it writes into the shared
+# storage volume stay writable by the app — when it ran as root, the app could
+# no longer create folders there and every upload failed with EACCES.
+RUN groupadd --system --gid 1001 nodejs \
+  && useradd --system --uid 1001 --gid nodejs --create-home nextjs \
+  && mkdir -p /app/storage \
+  && chown nextjs:nodejs /app/storage
 
 # `migrate deploy` is a no-op when the database is already up to date
 CMD ["npx", "prisma", "migrate", "deploy"]

@@ -64,50 +64,74 @@ export async function runIngest(sourceFileId: string): Promise<IngestResult> {
     });
 
     // 7. persist — all derived rows swapped atomically
-    const documentId = await prisma.$transaction(async (tx) => {
-      await tx.knowledgeDocument.deleteMany({ where: { sourceFileId: file.id } });
-
-      const doc = await tx.knowledgeDocument.create({
-        data: {
-          sourceFileId: file.id,
+    const documentId = await prisma.$transaction(
+      async (tx) => {
+        const fields = {
           title: insight.title || parsed.title || file.originalName,
           summary: insight.summary,
           language: insight.language,
           pipelineVersion: PIPELINE_VERSION,
           model: aiSettings.mocked ? "mock" : aiSettings.chatModel,
           tokenCount: estimateTokens(plainText),
-          concepts: {
-            create: insight.concepts.map((c) => ({
-              name: c.name,
-              definition: c.definition,
-              importance: c.importance,
-            })),
-          },
-        },
-      });
+        };
+        const concepts = insight.concepts.map((c) => ({
+          name: c.name,
+          definition: c.definition,
+          importance: c.importance,
+        }));
 
-      for (const [i, chunk] of chunks.entries()) {
-        const created = await tx.knowledgeChunk.create({
-          data: {
-            documentId: doc.id,
-            ordinal: chunk.ordinal,
-            content: chunk.content,
-            tokenCount: chunk.tokenCount,
-            headingPath: chunk.headingPath,
-          },
+        // Re-processing keeps the document's id and replaces what hangs off it.
+        // Modules store document ids (ModuleInstance.sourceDocumentIds), so
+        // deleting and recreating the row would orphan every deck, quiz and Ask
+        // module built from this file — their next Regenerate would fail.
+        const existing = await tx.knowledgeDocument.findUnique({
+          where: { sourceFileId: file.id },
           select: { id: true },
         });
 
-        // vectors cannot be bound through the Prisma query API
-        await tx.$executeRaw`
-          UPDATE "KnowledgeChunk"
-          SET "embedding" = ${toVectorLiteral(embeddings[i])}::vector
-          WHERE "id" = ${created.id}
-        `;
-      }
+        let docId: string;
+        if (existing) {
+          await tx.knowledgeChunk.deleteMany({ where: { documentId: existing.id } });
+          await tx.concept.deleteMany({ where: { documentId: existing.id } });
+          await tx.knowledgeDocument.update({
+            where: { id: existing.id },
+            data: { ...fields, concepts: { create: concepts } },
+          });
+          docId = existing.id;
+        } else {
+          const created = await tx.knowledgeDocument.create({
+            data: { sourceFileId: file.id, ...fields, concepts: { create: concepts } },
+            select: { id: true },
+          });
+          docId = created.id;
+        }
 
-      return doc.id;
-    });
+        for (const [i, chunk] of chunks.entries()) {
+          const created = await tx.knowledgeChunk.create({
+            data: {
+              documentId: docId,
+              ordinal: chunk.ordinal,
+              content: chunk.content,
+              tokenCount: chunk.tokenCount,
+              headingPath: chunk.headingPath,
+            },
+            select: { id: true },
+          });
+
+          // vectors cannot be bound through the Prisma query API
+          await tx.$executeRaw`
+            UPDATE "KnowledgeChunk"
+            SET "embedding" = ${toVectorLiteral(embeddings[i])}::vector
+            WHERE "id" = ${created.id}
+          `;
+        }
+
+        return docId;
+      },
+      // Two statements per chunk: a long document easily outlives Prisma's
+      // default 5 s interactive-transaction timeout and would roll back.
+      { maxWait: 10_000, timeout: 120_000 },
+    );
 
     await prisma.sourceFile.update({
       where: { id: file.id },

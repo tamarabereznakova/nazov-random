@@ -36,6 +36,23 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
     restart: "no"
 
+  # One-shot: hands the uploads volume to the app's user (uid 1001), then
+  # exits. The app runs unprivileged and cannot fix ownership itself, so a
+  # volume that anything ever wrote to as root (the seed job used to) would
+  # make every upload fail with EACCES. Idempotent and quick, so it simply
+  # runs before every start — which also repairs volumes broken in the past.
+  storage-init:
+    build:
+      context: .
+      target: migrator
+    image: nazov-random-migrate
+    container_name: nazov-random-storage-init
+    user: "0:0"
+    command: ["chown", "-R", "1001:1001", "/app/storage"]
+    volumes:
+      - storage:/app/storage
+    restart: "no"
+
   app:
     build:
       context: .
@@ -47,6 +64,8 @@ services:
       db:
         condition: service_healthy
       migrate:
+        condition: service_completed_successfully
+      storage-init:
         condition: service_completed_successfully
     environment:
       # inside the compose network the database is reachable as db:5432
@@ -73,9 +92,16 @@ services:
       target: migrator
     image: nazov-random-migrate
     container_name: nazov-random-seed
+    # the app's uid, so the sample file it writes stays writable by the app
+    user: "1001:1001"
     depends_on:
       db:
         condition: service_healthy
+      # seeding needs the schema, and a volume the app's user owns
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
       STORAGE_LOCAL_DIR: /app/storage
