@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { flashcardsModule } from "@/modules/flashcards/module";
 import { quizModule } from "@/modules/quiz/module";
+import { summaryModule } from "@/modules/summary/module";
 import type { LearningModule } from "@/lib/modules/types";
 
 // Registry is not imported here: it pulls in the Prisma client and the OpenAI
 // connector. The contract is what matters, so the modules are checked directly.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const MODULES: LearningModule<any, any, any>[] = [flashcardsModule, quizModule];
+const MODULES: LearningModule<any, any, any>[] = [flashcardsModule, quizModule, summaryModule];
 
 describe("module contract", () => {
   it.each(MODULES.map((m) => [m.key, m] as const))(
@@ -110,6 +111,39 @@ describe("quiz", () => {
         questions: [{ question: "q", options: ["only"], correctIndex: 0 }],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("summary", () => {
+  it("rejects an empty key-points list", () => {
+    expect(
+      summaryModule.payloadSchema.safeParse({ title: "t", keyPoints: [] }).success,
+    ).toBe(false);
+  });
+
+  it("marks a summary read once it has been viewed", () => {
+    expect(summaryModule.summarizeProgress({ viewed: false })).toEqual({
+      label: "Not read yet",
+      percent: 0,
+    });
+    expect(summaryModule.summarizeProgress({ viewed: true })).toEqual({
+      label: "Read",
+      percent: 100,
+    });
+  });
+
+  it("accepts a bullets-only payload with no outline or glossary", () => {
+    const parsed = summaryModule.payloadSchema.safeParse({
+      title: "Photosynthesis",
+      keyPoints: ["Light is captured in chloroplasts."],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejects progress with unknown keys", () => {
+    expect(summaryModule.progressSchema.safeParse({ viewed: true, extra: 1 }).success).toBe(
+      false,
+    );
   });
 });
 

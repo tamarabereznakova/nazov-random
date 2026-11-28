@@ -3,6 +3,7 @@
 import { createElement, type ComponentType } from "react";
 import { FlashcardsRenderer } from "@/modules/flashcards/Renderer";
 import { QuizRenderer } from "@/modules/quiz/Renderer";
+import { SummaryRenderer } from "@/modules/summary/Renderer";
 
 /**
  * Client-side half of the registry.
@@ -17,6 +18,7 @@ import { QuizRenderer } from "@/modules/quiz/Renderer";
 const RENDERERS: Record<string, ComponentType<any>> = {
   flashcards: FlashcardsRenderer,
   quiz: QuizRenderer,
+  summary: SummaryRenderer,
 };
 
 export interface ModuleRendererProps {
