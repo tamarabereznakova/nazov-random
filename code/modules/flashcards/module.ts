@@ -1,4 +1,5 @@
 import { defineModule } from "@/lib/modules/types";
+import type { LearningEventDraft } from "@/lib/events/types";
 import { generateFlashcards } from "./generate";
 import { FlashcardsRenderer } from "./Renderer";
 import {
@@ -64,5 +65,30 @@ export const flashcardsModule = defineModule<
       label: `${progress.known.length}/${total} known`,
       percent: Math.round((progress.known.length / total) * 100),
     };
+  },
+
+  events({ previous, next, payload }) {
+    const total = payload.cards.length;
+    const events: LearningEventDraft[] = [];
+
+    // A card was just reviewed when the one the learner stopped on is now
+    // marked, either way. "Known" and "review again" count the same, so the
+    // deck never rewards claiming to know a card. "Start over" clears both
+    // lists and so never counts. Daily: revisiting a card tomorrow is the
+    // spaced repetition we want to encourage.
+    const card = next.lastIndex;
+    const marked = next.known.includes(card) || next.unknown.includes(card);
+    const changed = JSON.stringify(previous) !== JSON.stringify(next);
+    if (marked && changed && card < total) {
+      events.push({ type: "card_reviewed", key: `card-${card}`, repeat: "daily" });
+    }
+
+    const knowsAll = (p: FlashcardsProgress | null) =>
+      p !== null && new Set(p.known.filter((i) => i >= 0 && i < total)).size >= total;
+    if (knowsAll(next) && !knowsAll(previous)) {
+      events.push({ type: "deck_completed", key: "deck" });
+    }
+
+    return events;
   },
 });

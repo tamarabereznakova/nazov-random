@@ -1,6 +1,7 @@
 "use client";
 
 import { createElement, type ComponentType } from "react";
+import { AskRenderer } from "@/modules/ask/Renderer";
 import { FlashcardsRenderer } from "@/modules/flashcards/Renderer";
 import { QuizRenderer } from "@/modules/quiz/Renderer";
 
@@ -17,6 +18,7 @@ import { QuizRenderer } from "@/modules/quiz/Renderer";
 const RENDERERS: Record<string, ComponentType<any>> = {
   flashcards: FlashcardsRenderer,
   quiz: QuizRenderer,
+  ask: AskRenderer,
 };
 
 export interface ModuleRendererProps {
@@ -24,6 +26,8 @@ export interface ModuleRendererProps {
   payload: unknown;
   progress: unknown;
   onProgress(next: unknown): void;
+  runAction(name: string, input?: unknown): Promise<unknown>;
+  initialData?: unknown;
   readOnly?: boolean;
 }
 

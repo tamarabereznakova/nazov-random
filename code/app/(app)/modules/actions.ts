@@ -13,8 +13,11 @@ import { getModule, hasModule } from "@/lib/modules/registry";
 import {
   ModuleBusyError,
   generateModuleContent,
+  runModuleAction,
   saveProgress,
 } from "@/lib/modules/service";
+import { ModuleActionError } from "@/lib/modules/types";
+import { hasRewards, type Rewards } from "@/lib/events/types";
 
 export interface ModuleFormState {
   error?: string;
@@ -137,6 +140,16 @@ export async function deleteModuleAction(moduleInstanceId: string) {
   redirect(`/courses/${instance.courseId}`);
 }
 
+export interface SaveProgressResult {
+  /** XP, level-ups and achievements this save earned, if any. */
+  rewards?: Rewards;
+  /**
+   * Set when the module decides what the browser may see from progress (the
+   * quiz reveals its answer key once submitted). Replaces the shown payload.
+   */
+  payload?: unknown;
+}
+
 /**
  * The one progress endpoint every module shares. The state is opaque here and
  * validated by the module's progressSchema inside saveProgress.
@@ -145,14 +158,62 @@ export async function deleteModuleAction(moduleInstanceId: string) {
  * student's private module has read-only access, and the client-side readOnly
  * flag alone would not stop a hand-crafted call to this action.
  */
-export async function saveProgressAction(moduleInstanceId: string, state: unknown) {
-  const { user, instance, canRecordProgress } = await loadModuleForViewer(moduleInstanceId);
+export async function saveProgressAction(
+  moduleInstanceId: string,
+  state: unknown,
+): Promise<SaveProgressResult> {
+  const { user, instance, canTeach, canRecordProgress } =
+    await loadModuleForViewer(moduleInstanceId);
   if (!canRecordProgress) throw new ForbiddenError("Module not found");
 
-  await saveProgress({
+  const saved = await saveProgress({
     moduleInstanceId,
+    courseId: instance.courseId,
     userId: user.id,
     moduleType: instance.moduleType,
     state,
   });
+
+  const learningModule = getModule(instance.moduleType);
+  return {
+    rewards: hasRewards(saved.rewards) ? saved.rewards : undefined,
+    payload:
+      learningModule.clientPayload && saved.payload !== null
+        ? learningModule.clientPayload(saved.payload, saved.state, { canTeach })
+        : undefined,
+  };
+}
+
+export type ModuleActionResponse =
+  | { ok: true; result: unknown; rewards?: Rewards }
+  | { ok: false; error: string };
+
+/**
+ * The one entry point for every module's server-side actions (the Ask
+ * module's "ask a question", for one). Access is decided here, once, exactly
+ * as for progress: you act in your own name, or — reading a student's private
+ * module as their teacher — read theirs without being able to change it.
+ */
+export async function callModuleAction(
+  moduleInstanceId: string,
+  name: string,
+  input: unknown,
+): Promise<ModuleActionResponse> {
+  const { user, instance, canRecordProgress, progressUserId } =
+    await loadModuleForViewer(moduleInstanceId);
+
+  try {
+    const { result, rewards } = await runModuleAction({
+      instance,
+      name,
+      input,
+      writable: canRecordProgress,
+      learnerId: canRecordProgress ? user.id : progressUserId,
+    });
+    return { ok: true, result, rewards: hasRewards(rewards) ? rewards : undefined };
+  } catch (err) {
+    if (err instanceof ModuleActionError) return { ok: false, error: err.message };
+    console.error(`[modules] action "${name}" failed on ${moduleInstanceId}`, err);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
 }

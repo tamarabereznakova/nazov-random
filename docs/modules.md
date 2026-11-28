@@ -67,6 +67,11 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
 - **Generation:** each question runs `searchChunks` then `chat()` with citations; if retrieval confidence is low the UI suggests escalating.
 - **Renderer:** chat UI with citations and an "ask the teacher" button.
 - **Needs a core addition:** a teacher inbox (see section 4), because modules cannot write cross-user data themselves.
+- **Status: implemented** (`modules/ask`, `lib/questions`, *Course → Questions*). Deviations from the outline:
+  - The thread is **not** in client progress: it lives in the `Question` table, written only by the server, so a client cannot forge an AI or teacher answer. The module saves no progress at all.
+  - Config is `{ allowEscalation, answerStyle: "short" | "detailed" }`; documents come from the instance as for every module.
+  - Answers use `structured()` (answer + cited passages + "is this answerable from the material") rather than `chat()`, so citations are reliable and "not covered" is the model's judgement, not a distance threshold.
+  - Needed two generic additions to the module contract — server `actions` and `loadInitialData` — see the README, "Optional hooks".
 
 ### 2.6 `weakspots`
 
@@ -108,6 +113,12 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
 - **Scale path:** leaderboard as a plain SQL query for the hackathon, Redis sorted sets (`ZINCRBY`, one per course and period) later. Postgres stays the source of truth.
 - **Events emitted:** `level_up`, `achievement_unlocked`, `streak_broken`.
 - **Phase:** after the progress event bus exists (flashcards and quiz already emit events).
+- **Status: implemented** (`lib/gamification`, `lib/events`, header badge, dashboard, *Course → Leaderboard*). Deviations from the outline:
+  - Only `XpEvent` stores points. Totals, levels and streaks are **computed from the ledger** on read, so there is no `UserStats` cache to drift; preferences live in `GamificationProfile` (leaderboard opt-out) and `CourseGamification` (teacher switch).
+  - Achievement definitions are rule objects **in code**, not a table; `UserAchievement` only records who unlocked what.
+  - Only students earn XP — teachers and admins never do and are never ranked.
+  - Students see classmates only under **pseudonyms**; real names are for teachers. One app time zone (`Europe/Bratislava`) instead of per-user zones.
+  - The progress event bus (section 4.2) exists: modules declare `events(change)`, the core publishes them, consumers are listed in `lib/events/index.ts`. Weak spots can plug in there.
 
 ### 2.9 `moodle` (service module)
 

@@ -6,8 +6,11 @@
  *
  * Requires `npm run db:seed` first. Exercises: ingest, idempotent re-ingest,
  * embeddings, vector search, module generation for every registered module,
- * regeneration versioning, progress validation, and study-material privacy
- * (the list filter, cross-course document rejection, the generation lock).
+ * regeneration versioning, progress validation, study-material privacy
+ * (the list filter, cross-course document rejection, the generation lock),
+ * modules surviving a re-process, the Ask module end to end (answer, sources,
+ * escalation, teacher reply, access rules) and gamification (XP once only, no
+ * XP for teachers, rewards, stats, leaderboard privacy).
  *
  * The access LOADER (lib/modules/access.ts) needs a request context to read the
  * session, so it is exercised through the browser, not here.
@@ -18,10 +21,21 @@ import { filterCourseDocumentIds, searchChunks } from "@/lib/knowledge";
 import {
   ModuleBusyError,
   generateModuleContent,
+  loadModuleInitialData,
+  runModuleAction,
   saveProgress,
 } from "@/lib/modules/service";
 import { getModule } from "@/lib/modules/registry";
 import { visibleModulesWhere } from "@/lib/modules/policy";
+import { answerQuestion, countWaitingQuestions, getCourseQuestions } from "@/lib/questions";
+import type { ThreadItem } from "@/lib/questions/types";
+import {
+  getLeaderboard,
+  getLearnerStats,
+  listAchievements,
+  setLeaderboardOptOut,
+} from "@/lib/gamification/service";
+import { pseudonymFor } from "@/lib/gamification/pseudonym";
 
 function check(label: string, condition: boolean) {
   if (!condition) throw new Error(`CHECK FAILED: ${label}`);
@@ -31,6 +45,7 @@ function check(label: string, condition: boolean) {
 const prisma = new PrismaClient();
 
 async function main() {
+  const startedAt = new Date();
   const file = await prisma.sourceFile.findFirstOrThrow({
     where: { originalName: "photosynthesis.md" },
   });
@@ -61,6 +76,7 @@ async function main() {
     where: { sourceFileId: file.id },
   });
   console.log(`   documents for file: ${docCount}, chunks: ${chunkCountAfter}`);
+  check("re-ingest keeps the same document (modules store its id)", again.documentId === result.documentId);
 
   console.log("— vector search");
   const hits = await searchChunks({
@@ -119,6 +135,7 @@ async function main() {
 
     await saveProgress({
       moduleInstanceId: instance.id,
+      courseId: file.courseId,
       userId: student.id,
       moduleType,
       state: progressState,
@@ -134,6 +151,7 @@ async function main() {
     try {
       await saveProgress({
         moduleInstanceId: instance.id,
+        courseId: file.courseId,
         userId: student.id,
         moduleType,
         state: { nonsense: true, known: "not-an-array" },
@@ -275,6 +293,190 @@ async function main() {
 
   await prisma.moduleInstance.deleteMany({ where: { id: { in: created } } });
   await prisma.course.delete({ where: { id: otherCourse.id } });
+  console.log("   (cleaned up test rows)");
+
+  // A throwaway student for everything below, so XP and questions never land
+  // on the seeded demo accounts. Deleting it at the end cascades to all of it.
+  const learner = await prisma.user.create({
+    data: {
+      email: `e2e-learner-${Date.now()}@example.com`,
+      name: "E2E Learner",
+      role: "STUDENT",
+      enrollments: { create: { courseId: file.courseId, role: "STUDENT" } },
+    },
+  });
+  const sharedModule = async (moduleType: string, title: string) => {
+    const instance = await prisma.moduleInstance.create({
+      data: {
+        courseId: file.courseId,
+        moduleType,
+        title,
+        config: getModule(moduleType).configSchema.parse({}) as object,
+        sourceDocumentIds: [again.documentId],
+        createdById: teacher.id,
+        visibility: "SHARED",
+      },
+    });
+    const content = await generateModuleContent(instance.id);
+    return { instance, content };
+  };
+  const extra: string[] = [];
+
+  console.log("— re-processing keeps modules working");
+  {
+    const { instance } = await sharedModule("flashcards", "E2E survives re-ingest");
+    extra.push(instance.id);
+    const third = await runIngest(file.id);
+    check("re-processing keeps the knowledge document's id", third.documentId === result.documentId);
+    const regenerated = await generateModuleContent(instance.id);
+    check("a module built before re-processing still regenerates", regenerated.generation === 2);
+  }
+
+  console.log("— ask");
+  const { instance: askInstance, content: askContent } = await sharedModule("ask", "E2E Ask");
+  extra.push(askInstance.id);
+  check(
+    "ask prepares starter questions",
+    getModule("ask").payloadSchema.parse(askContent.payload).starterQuestions.length > 0,
+  );
+
+  const act = (learnerId: string, name: string, input: unknown, writable = true) =>
+    runModuleAction({ instance: askInstance, learnerId, writable, name, input });
+
+  const asked = await act(learner.id, "ask", { question: "What happens in the Calvin cycle?" });
+  const item = (asked.result as { item: ThreadItem }).item;
+  check("a question gets an answer and is stored", item.aiAnswer.length > 0 && item.status === "AI_ANSWERED");
+  check("the answer carries its sources", item.citations.length > 0);
+  check("asking earns XP", asked.rewards.xp === 3);
+
+  const thread = (await act(learner.id, "thread", {})).result as { items: ThreadItem[] };
+  check("the thread returns the question", thread.items.some((q) => q.id === item.id));
+  const initial = (await loadModuleInitialData({ instance: askInstance, learnerId: learner.id })) as {
+    items: ThreadItem[];
+  };
+  check(
+    "the page gets the conversation server-side, for first paint",
+    initial.items.some((q) => q.id === item.id),
+  );
+
+  const refused = async (run: () => Promise<unknown>) =>
+    run().then(
+      () => false,
+      () => true,
+    );
+  check(
+    "a read-only viewer cannot ask in the learner's name",
+    await refused(() => act(learner.id, "ask", { question: "Is this allowed?" }, false)),
+  );
+  check("an empty question is rejected", await refused(() => act(learner.id, "ask", { question: " " })));
+  check(
+    "a student cannot escalate someone else's question",
+    await refused(() => act(student.id, "escalate", { questionId: item.id })),
+  );
+
+  const escalated = (await act(learner.id, "escalate", { questionId: item.id })).result as {
+    item: ThreadItem;
+  };
+  check("a question can be sent to the teacher", escalated.item.status === "ESCALATED");
+  check("the teacher's inbox counts it", (await countWaitingQuestions(file.courseId)) >= 1);
+  check(
+    "the inbox lists it under the student",
+    (await getCourseQuestions(file.courseId)).some(
+      (q) => q.id === item.id && q.studentName === "E2E Learner",
+    ),
+  );
+
+  await answerQuestion({
+    courseId: file.courseId,
+    questionId: item.id,
+    teacherId: teacher.id,
+    answer: "Good question — it fixes CO2 into sugar.",
+  });
+  const afterAnswer = ((await act(learner.id, "thread", {})).result as { items: ThreadItem[] })
+    .items.find((q) => q.id === item.id);
+  check(
+    "the teacher's answer reaches the student's thread",
+    afterAnswer?.status === "TEACHER_ANSWERED" && afterAnswer.teacherAnswer?.startsWith("Good") === true,
+  );
+
+  console.log("— gamification");
+  const { instance: deck } = await sharedModule("flashcards", "E2E XP deck");
+  extra.push(deck.id);
+  const review = (userId: string, state: object) =>
+    saveProgress({ moduleInstanceId: deck.id, courseId: file.courseId, userId, moduleType: "flashcards", state });
+
+  check("reviewing a card earns XP", (await review(learner.id, { lastIndex: 0, known: [0], unknown: [] })).rewards.xp === 1);
+  check(
+    "reviewing the same card again today earns nothing more",
+    (await review(learner.id, { lastIndex: 0, known: [], unknown: [0] })).rewards.xp === 0,
+  );
+  const teacherXpBefore = await prisma.xpEvent.count({ where: { userId: teacher.id } });
+  await review(teacher.id, { lastIndex: 0, known: [0], unknown: [] });
+  check(
+    "a teacher clicking through a deck earns nothing",
+    (await prisma.xpEvent.count({ where: { userId: teacher.id } })) === teacherXpBefore,
+  );
+
+  const { instance: quizInstance, content: quizContent } = await sharedModule("quiz", "E2E XP quiz");
+  extra.push(quizInstance.id);
+  const quizPayload = getModule("quiz").payloadSchema.parse(quizContent.payload) as {
+    questions: { correctIndex: number }[];
+  };
+  const perfect = await saveProgress({
+    moduleInstanceId: quizInstance.id,
+    courseId: file.courseId,
+    userId: learner.id,
+    moduleType: "quiz",
+    state: {
+      answers: Object.fromEntries(quizPayload.questions.map((q, i) => [String(i), q.correctIndex])),
+      submitted: true,
+    },
+  });
+  check("a perfect quiz earns submit + mastery XP", perfect.rewards.xp === 20);
+  check("…and unlocks Quiz ace", perfect.rewards.achievements.some((a) => a.code === "quiz_ace"));
+
+  const stats = await getLearnerStats(learner.id);
+  check(
+    "stats come from the ledger: 24 XP, a 1-day streak",
+    stats?.totalXp === 24 && stats.streak.current === 1 && stats.streak.activeToday,
+  );
+  check(
+    "first XP unlocked First steps",
+    (await listAchievements(learner.id)).some((a) => a.code === "first_steps" && a.earnedAt),
+  );
+
+  const alias = pseudonymFor(learner.id, file.courseId);
+  const board = (viewerId: string, viewerCanTeach: boolean) =>
+    getLeaderboard({ courseId: file.courseId, period: "week", viewerId, viewerCanTeach });
+
+  const classmateBoard = await board(student.id, false);
+  check(
+    "classmates see a pseudonym, never the real name",
+    classmateBoard.rows.some((r) => r.displayName === alias && r.xp === 24) &&
+      !classmateBoard.rows.some((r) => r.displayName.includes("E2E Learner")),
+  );
+  const teacherBoard = await board(teacher.id, true);
+  check("the teacher sees the real name", teacherBoard.rows.some((r) => r.displayName === "E2E Learner"));
+  check("teachers are never on the board", !teacherBoard.rows.some((r) => r.displayName === teacher.name));
+
+  await setLeaderboardOptOut(learner.id, true);
+  check(
+    "opting out hides a student from classmates",
+    !(await board(student.id, false)).rows.some((r) => r.displayName === alias),
+  );
+  check(
+    "…while they still see themself, marked hidden",
+    (await board(learner.id, false)).rows.some((r) => r.isViewer && r.hidden),
+  );
+
+  await prisma.moduleInstance.deleteMany({ where: { id: { in: extra } } });
+  await prisma.user.delete({ where: { id: learner.id } });
+  // the generation/progress section above saves progress as the seeded
+  // student, which now earns XP; take back whatever this run gave them
+  await prisma.xpEvent.deleteMany({ where: { userId: student.id, createdAt: { gte: startedAt } } });
+  await prisma.userAchievement.deleteMany({
+    where: { userId: student.id, earnedAt: { gte: startedAt } },
+  });
   console.log("   (cleaned up test rows)");
 
   console.log("\nE2E OK");

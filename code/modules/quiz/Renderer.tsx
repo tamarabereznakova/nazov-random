@@ -3,16 +3,19 @@
 import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { RendererProps } from "@/lib/modules/types";
-import type { QuizPayload, QuizProgress } from "./schema";
+import type { QuizClientPayload, QuizProgress } from "./schema";
 
 export function QuizRenderer({
   payload,
   progress,
   onProgress,
   readOnly,
-}: RendererProps<QuizPayload, QuizProgress>) {
+}: RendererProps<QuizClientPayload, QuizProgress>) {
   const { questions } = payload;
   const answered = Object.keys(progress.answers).length;
+  // The answer key only arrives from the server after submitting, so right
+  // after the click there is a moment where it is not here yet.
+  const keyKnown = questions.every((q) => q.correctIndex !== undefined);
   const correct = questions.filter(
     (q, i) => progress.answers[String(i)] === q.correctIndex,
   ).length;
@@ -33,7 +36,7 @@ export function QuizRenderer({
         </span>
         {progress.submitted && (
           <span className="font-medium text-neutral-700 dark:text-neutral-300">
-            Score: {correct}/{questions.length}
+            {keyKnown ? `Score: ${correct}/${questions.length}` : "Checking your answers…"}
           </span>
         )}
       </div>
@@ -51,7 +54,7 @@ export function QuizRenderer({
             <div className="mt-3 space-y-2">
               {q.options.map((option, oi) => {
                 const selected = choice === oi;
-                const reveal = progress.submitted;
+                const reveal = progress.submitted && keyKnown;
                 const isCorrect = oi === q.correctIndex;
                 return (
                   <button

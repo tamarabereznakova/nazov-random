@@ -3,6 +3,7 @@ import { BookOpen, LayoutDashboard, ShieldCheck } from "lucide-react";
 import { Role, requireUser } from "@/lib/auth/guards";
 import { signOutAction } from "@/lib/auth/actions";
 import { Badge, Button } from "@/components/ui";
+import { LearnerBadge } from "./learner-badge";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser({ redirectTo: "/sign-in" });
@@ -40,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </nav>
 
           <div className="ml-auto flex items-center gap-3">
+            <LearnerBadge userId={user.id} />
             <div className="text-right text-sm">
               <p className="font-medium leading-tight">{user.name ?? user.email}</p>
               <Badge tone={user.role === Role.ADMIN ? "blue" : "neutral"}>

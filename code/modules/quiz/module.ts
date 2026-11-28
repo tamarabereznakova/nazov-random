@@ -1,16 +1,27 @@
 import { defineModule } from "@/lib/modules/types";
+import type { LearningEventDraft } from "@/lib/events/types";
 import { generateQuiz } from "./generate";
 import { QuizRenderer } from "./Renderer";
 import {
   quizConfigSchema,
   quizPayloadSchema,
   quizProgressSchema,
+  type QuizClientPayload,
   type QuizConfig,
   type QuizPayload,
   type QuizProgress,
 } from "./schema";
 
-export const quizModule = defineModule<QuizConfig, QuizPayload, QuizProgress>({
+/** Correct answers in a submitted attempt, as a 0–100 score. */
+function scoreOf(progress: QuizProgress, payload: QuizPayload): number {
+  const total = payload.questions.length || 1;
+  const correct = payload.questions.filter(
+    (q, i) => progress.answers[String(i)] === q.correctIndex,
+  ).length;
+  return Math.round((correct / total) * 100);
+}
+
+export const quizModule = defineModule<QuizConfig, QuizPayload, QuizProgress, QuizClientPayload>({
   key: "quiz",
   name: "Quiz",
   description:
@@ -67,5 +78,29 @@ export const quizModule = defineModule<QuizConfig, QuizPayload, QuizProgress>({
       label: `Scored ${correct}/${total}`,
       percent: Math.round((correct / total) * 100),
     };
+  },
+
+  // The answer key stays on the server until the learner submits. Fields are
+  // copied one by one on purpose: a field added to the payload later stays
+  // private unless someone decides to send it. Teachers always get the key.
+  clientPayload(payload, progress, viewer) {
+    if (viewer.canTeach || progress.submitted) return payload;
+    return {
+      questions: payload.questions.map((q) => ({
+        question: q.question,
+        options: q.options,
+        sourceChunkIds: q.sourceChunkIds,
+      })),
+    };
+  },
+
+  // Only the moment of submitting counts — not every answer click, and not a
+  // re-submit after "Try again" (the keys are once-only).
+  events({ previous, next, payload }) {
+    if (!next.submitted || previous?.submitted) return [];
+    const score = scoreOf(next, payload);
+    const events: LearningEventDraft[] = [{ type: "quiz_submitted", key: "submitted", score }];
+    if (score >= 90) events.push({ type: "quiz_mastered", key: "mastered", score });
+    return events;
   },
 });

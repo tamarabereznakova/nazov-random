@@ -4,7 +4,11 @@ import { ArrowLeft, Eye } from "lucide-react";
 import { ForbiddenError } from "@/lib/auth/guards";
 import { loadModuleForViewer } from "@/lib/modules/access";
 import { getModule, hasModule } from "@/lib/modules/registry";
-import { getLatestContent, getProgress } from "@/lib/modules/service";
+import {
+  getLatestContent,
+  getProgress,
+  loadModuleInitialData,
+} from "@/lib/modules/service";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { ModuleHost } from "./module-host";
 import { ModuleControls } from "./module-controls";
@@ -32,7 +36,8 @@ export default async function ModulePage({
     if (err instanceof ForbiddenError) notFound();
     throw err;
   }
-  const { instance, isOwner, canManage, canRecordProgress, progressUserId } = loaded;
+  const { instance, isOwner, canTeach, canManage, canRecordProgress, progressUserId } =
+    loaded;
 
   if (!hasModule(instance.moduleType)) {
     return (
@@ -44,15 +49,19 @@ export default async function ModulePage({
   }
 
   const learningModule = getModule(instance.moduleType);
-  const [content, progressRow] = await Promise.all([
+  const [content, progressRow, initialData] = await Promise.all([
     getLatestContent(instance.id),
     getProgress(instance.id, progressUserId),
+    // e.g. the Ask conversation so far — read on the server so the first paint
+    // already has it, instead of the browser fetching it after load
+    loadModuleInitialData({ instance, learnerId: progressUserId }),
   ]);
 
   const payload = content ? learningModule.payloadSchema.safeParse(content.payload) : null;
   const progress = progressRow
     ? learningModule.progressSchema.safeParse(progressRow.state)
     : null;
+  const progressValue = progress?.success ? progress.data : learningModule.initialProgress;
 
   const ownerName = instance.createdBy.name ?? instance.createdBy.email;
   // someone looking at a student's private module: a teacher, or an admin
@@ -142,12 +151,19 @@ export default async function ModulePage({
         />
       ) : (
         <ModuleHost
+          // a new generation is new content: start the client state afresh
+          key={content.id}
           moduleInstanceId={instance.id}
           moduleType={instance.moduleType}
-          payload={payload.data}
-          initialProgress={
-            progress?.success ? progress.data : learningModule.initialProgress
+          // only what the browser may see — the quiz keeps its answer key on
+          // the server until the learner submits
+          payload={
+            learningModule.clientPayload
+              ? learningModule.clientPayload(payload.data, progressValue, { canTeach })
+              : payload.data
           }
+          initialProgress={progressValue}
+          initialData={initialData}
           readOnly={!canRecordProgress}
         />
       )}

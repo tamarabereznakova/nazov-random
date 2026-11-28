@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/guards";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
 import { ai } from "@/lib/ai/client";
 import { visibleModulesWhere } from "@/lib/modules/policy";
+import { LearnerProgress } from "./learner-progress";
 
 export default async function DashboardPage() {
   const user = await requireUser({ redirectTo: "/sign-in" });
@@ -92,6 +93,9 @@ export default async function DashboardPage() {
           <p className="mt-1 text-2xl font-semibold">{progress}</p>
         </Card>
       </div>
+
+      {/* students only — renders nothing for teachers and admins */}
+      <LearnerProgress userId={user.id} />
 
       <h2 className="mb-4 text-lg font-medium">Recent courses</h2>
       {courses.length === 0 ? (

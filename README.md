@@ -34,10 +34,16 @@ docker compose run --rm seed
 
 Open http://localhost:3000.
 
-Compose runs three things: `db` (Postgres 17 + pgvector), `migrate` (a one-shot
+Compose runs four things: `db` (Postgres 17 + pgvector), `migrate` (a one-shot
 job that applies pending migrations and exits — the app waits for it to finish
-successfully), and `app` (the Next.js standalone server). `seed` is an opt-in
+successfully), `storage-init` (a one-shot job that hands the uploads volume to
+the app's user), and `app` (the Next.js standalone server). `seed` is an opt-in
 job behind the `tools` profile that loads the demo users and course.
+
+The app runs as an unprivileged user (uid 1001), and so does `seed`. If anything
+ever writes into the uploads volume as root, the app can no longer create
+folders there and every upload fails with `EACCES` — `storage-init` runs before
+each start and repairs that, including volumes damaged by older versions.
 
 ```bash
 docker compose logs -f app
@@ -135,9 +141,14 @@ MOCK_AI="0"
 2. Open **Introduction to Biology** → press **Process** on `photosynthesis.md`.
    This runs parse → chunk → embed → extract and fills the knowledge base.
 3. **Knowledge base → Browse & search** — ask it a question, see the ranked passages.
-4. **Create a module** → Flashcards → *Create & generate*.
-5. Sign in as `student@example.com`, open the module, work through the deck.
-6. Back as the teacher: the course page shows how many learners started it.
+4. **Create a module** → Flashcards → *Create & generate*. Do the same with **Ask**.
+5. Sign in as `student@example.com`, open the deck and work through it — XP pops up
+   as you go, and the header shows level, XP and streak.
+6. Open the Ask module, pick a starter question, then press **Ask my teacher** on
+   the answer.
+7. Back as the teacher: **Questions** shows the waiting question — answer it, and the
+   student sees the reply in their conversation. **Leaderboard** shows the class
+   (students only ever see each other's pseudonyms).
 
 ## Architecture
 
@@ -261,6 +272,60 @@ with it Prisma and the OpenAI SDK, which must never reach the browser bundle.
 Nothing in `lib/` or `app/` changes. `modules/quiz` was built this way as a test
 that the contract holds.
 
+### Optional hooks
+
+All optional; a module uses only what it needs. Each one is in `lib/modules/types.ts`
+with a comment.
+
+| Hook | What it is for | Used by |
+|---|---|---|
+| `events(change)` | Describe what a progress change means (`card_reviewed`, `quiz_submitted`). Pure, runs on the server. Gamification listens; the module never knows. | flashcards, quiz |
+| `clientPayload(payload, progress, viewer)` | Decide what the browser may see. | quiz — answer key stays on the server until submit |
+| `actions` | Server-side calls the Renderer makes through `runAction(name, input)`. Each declares `access: "read" \| "write"` and a zod `input`; the core does the access check and gives it a narrow `ActionContext` (search, AI, the learner's question inbox, `emit`). | ask |
+| `loadInitialData(ctx)` | Data the Renderer needs on first paint, read on the server and passed as `initialData`. Do not load data with an action from `useEffect`: server actions are for changes, and one fired during the first page load can hang. | ask |
+
+## The Ask module
+
+Students ask questions about the course material and get answers drawn **only** from
+it, with numbered sources. Anything the material does not cover can be passed to the
+teacher with one click.
+
+- Retrieval: `searchChunks` over the module's documents, then one `structured()` call
+  that returns the answer, the passages it used, and whether the material actually
+  answers the question. Short follow-ups are searched together with the previous
+  question; the last two exchanges are replayed so "explain that more simply" works.
+- The conversation lives in the `Question` table, written only by the server, so a
+  client can never forge an AI or teacher answer. 25 questions per learner, per module,
+  per day — every question is a paid AI call.
+- **Teacher inbox** — *Course → Questions*: questions waiting for an answer, every
+  recent question (a teacher can add their own answer to any of them, e.g. to correct a
+  weak AI answer), and **where students get stuck**: questions grouped by the section
+  of the material they were about, with how many the material did not cover.
+- Students are told in the module that their teacher can see their questions.
+
+## Gamification
+
+A service, not a learning module (`lib/gamification/`): XP, levels, daily streaks,
+achievements and a per-course leaderboard, all driven by learning events.
+
+- **Only students earn XP.** Teachers and admins never do and are never listed — a
+  teacher checking their own deck is not a learner.
+- `XpEvent` is an append-only ledger with a unique `(user, type, refId)`, so a replayed
+  save, a reload or a double click never pays twice. Totals, levels and streaks are
+  computed from it on read and cannot drift. Daily caps per event type
+  (`lib/gamification/rules.ts`) keep points following learning, not clicking.
+  Reviewing a card pays the same whether you knew it or not.
+- Days end at local midnight in `Europe/Bratislava` (`NEXT_PUBLIC_APP_TIME_ZONE`,
+  build-time) for streaks, caps and "this week".
+- **Leaderboard privacy:** students see classmates only under per-course pseudonyms
+  ("Swift Fox"), never real names — consistent with the course page, which shows
+  students only a head-count. Students can hide themselves; teachers can switch the
+  board off for the course and see real names.
+- XP, level and streak sit in the header for students; level progress and
+  achievements are on the dashboard; rewards pop up as a toast in any module.
+- New modules earn XP without editing gamification: unknown event types get a small
+  default.
+
 ## Verification
 
 From `code/`:
@@ -303,7 +368,15 @@ not render the dashboard.
 - **S3 storage driver is a stub** — `lib/storage/index.ts` throws for
   `STORAGE_DRIVER=s3`.
 - **No teacher progress dashboard.** Per-learner progress is stored and counted
-  on the course page, but there is no breakdown view.
+  on the course page, but there is no breakdown view. (Student *questions* do have
+  one: *Course → Questions*.)
+- **Ask in mock mode** answers with a placeholder plus the closest passage, and mock
+  embeddings rank passages at random, so sources and "where students get stuck"
+  topics only become meaningful with a real API key.
+- **Gamification caps are per event type and day, not exact under concurrency**: two
+  simultaneous saves can each see the same "earned today" total and overshoot a cap by
+  one event. Idempotency (never paying twice for the same thing) is exact — it is a
+  unique index.
 - `npm audit` flags a ReDoS advisory in `effect`, a transitive dependency of the
   **Prisma CLI** (dev-only, not in the runtime bundle).
 - The `migrate`/`seed` image carries the full `node_modules` (~1.1 GB) because

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { askModule } from "@/modules/ask/module";
 import { flashcardsModule } from "@/modules/flashcards/module";
 import { quizModule } from "@/modules/quiz/module";
 import type { LearningModule } from "@/lib/modules/types";
@@ -6,7 +7,12 @@ import type { LearningModule } from "@/lib/modules/types";
 // Registry is not imported here: it pulls in the Prisma client and the OpenAI
 // connector. The contract is what matters, so the modules are checked directly.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const MODULES: LearningModule<any, any, any>[] = [flashcardsModule, quizModule];
+const MODULES: LearningModule<any, any, any>[] = [flashcardsModule, quizModule, askModule];
+
+/** Modules that keep progress in the browser (Ask keeps it on the server). */
+const WITH_PROGRESS_FIELDS = MODULES.filter(
+  (m) => Object.keys(m.initialProgress as Record<string, unknown>).length > 0,
+);
 
 describe("module contract", () => {
   it.each(MODULES.map((m) => [m.key, m] as const))(
@@ -126,7 +132,7 @@ describe("progress validation", () => {
     },
   );
 
-  it.each(MODULES.map((m) => [m.key, m] as const))(
+  it.each(WITH_PROGRESS_FIELDS.map((m) => [m.key, m] as const))(
     "%s rejects progress with wrong field types",
     (_key, module) => {
       const bad = Object.fromEntries(
@@ -138,4 +144,111 @@ describe("progress validation", () => {
       expect(module.progressSchema.safeParse(bad).success).toBe(false);
     },
   );
+});
+
+describe("learning events", () => {
+  const deck = {
+    cards: Array.from({ length: 3 }, (_, i) => ({
+      front: `q${i}`,
+      back: `a${i}`,
+      sourceChunkIds: [],
+    })),
+  };
+  const events = flashcardsModule.events!;
+
+  it("a card reviewed either way counts — knowing it pays no more than not", () => {
+    const known = events({
+      previous: { lastIndex: 0, known: [], unknown: [] },
+      next: { lastIndex: 1, known: [1], unknown: [] },
+      payload: deck,
+    });
+    const reviewAgain = events({
+      previous: { lastIndex: 0, known: [], unknown: [] },
+      next: { lastIndex: 1, known: [], unknown: [1] },
+      payload: deck,
+    });
+    expect(known).toEqual([{ type: "card_reviewed", key: "card-1", repeat: "daily" }]);
+    expect(reviewAgain).toEqual(known);
+  });
+
+  it("'Start over' is not a review", () => {
+    expect(
+      events({
+        previous: { lastIndex: 2, known: [0, 1], unknown: [2] },
+        next: { lastIndex: 0, known: [], unknown: [] },
+        payload: deck,
+      }),
+    ).toEqual([]);
+  });
+
+  it("completing the deck counts once, when the last card becomes known", () => {
+    const done = events({
+      previous: { lastIndex: 1, known: [0, 1], unknown: [] },
+      next: { lastIndex: 2, known: [0, 1, 2], unknown: [] },
+      payload: deck,
+    });
+    expect(done.map((e) => e.type)).toEqual(["card_reviewed", "deck_completed"]);
+
+    const again = events({
+      previous: { lastIndex: 2, known: [0, 1, 2], unknown: [] },
+      next: { lastIndex: 2, known: [0, 1, 2], unknown: [] },
+      payload: deck,
+    });
+    expect(again).toEqual([]);
+  });
+
+  const quiz = {
+    questions: [
+      { question: "q1", options: ["a", "b"], correctIndex: 0, explanation: "e1", sourceChunkIds: [] },
+      { question: "q2", options: ["a", "b"], correctIndex: 1, explanation: "e2", sourceChunkIds: [] },
+    ],
+  };
+
+  it("a quiz counts when submitted, with its score — not on every click", () => {
+    const quizEvents = quizModule.events!;
+    expect(
+      quizEvents({
+        previous: { answers: {}, submitted: false },
+        next: { answers: { "0": 0 }, submitted: false },
+        payload: quiz,
+      }),
+    ).toEqual([]);
+
+    const submitted = quizEvents({
+      previous: { answers: { "0": 0, "1": 1 }, submitted: false },
+      next: { answers: { "0": 0, "1": 1 }, submitted: true },
+      payload: quiz,
+    });
+    expect(submitted).toEqual([
+      { type: "quiz_submitted", key: "submitted", score: 100 },
+      { type: "quiz_mastered", key: "mastered", score: 100 },
+    ]);
+  });
+});
+
+describe("quiz answer key", () => {
+  const payload = {
+    questions: [
+      { question: "q1", options: ["a", "b"], correctIndex: 1, explanation: "why", sourceChunkIds: [] },
+    ],
+  };
+  const clientPayload = quizModule.clientPayload!;
+
+  it("stays on the server until the learner submits", () => {
+    const before = clientPayload(payload, { answers: {}, submitted: false }, { canTeach: false });
+    expect(JSON.stringify(before)).not.toContain("correctIndex");
+    expect(JSON.stringify(before)).not.toContain("why");
+    expect(before.questions[0].options).toEqual(["a", "b"]);
+  });
+
+  it("is revealed after submitting, and always shown to teachers", () => {
+    expect(
+      clientPayload(payload, { answers: { "0": 0 }, submitted: true }, { canTeach: false })
+        .questions[0].correctIndex,
+    ).toBe(1);
+    expect(
+      clientPayload(payload, { answers: {}, submitted: false }, { canTeach: true }).questions[0]
+        .correctIndex,
+    ).toBe(1);
+  });
 });

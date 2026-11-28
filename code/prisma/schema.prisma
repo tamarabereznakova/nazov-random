@@ -43,6 +43,12 @@ model User {
   moduleInstances ModuleInstance[] @relation("ModuleCreator")
   progress        ModuleProgress[]
   aiConfigUpdates AiConfig[]
+
+  questionsAsked      Question[]           @relation("QuestionAsker")
+  questionsAnswered   Question[]           @relation("QuestionAnswerer")
+  xpEvents            XpEvent[]
+  achievements        UserAchievement[]
+  gamificationProfile GamificationProfile?
 }
 
 model Account {
@@ -92,10 +98,13 @@ model Course {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  owner           User             @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner           User                @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   enrollments     Enrollment[]
   sourceFiles     SourceFile[]
   moduleInstances ModuleInstance[]
+  questions       Question[]
+  xpEvents        XpEvent[]
+  gamification    CourseGamification?
 
   @@index([ownerId])
 }
@@ -233,6 +242,7 @@ model ModuleInstance {
   createdBy User             @relation("ModuleCreator", fields: [createdById], references: [id], onDelete: Cascade)
   contents  ModuleContent[]
   progress  ModuleProgress[]
+  questions Question[]
 
   @@index([courseId])
   @@index([courseId, createdById])
@@ -300,4 +310,113 @@ model AiConfig {
   updatedAt   DateTime @updatedAt
   updatedById String?
   updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+// ------------------------------------------------- questions (teacher inbox)
+
+/// Where a student's question stands.
+enum QuestionStatus {
+  /// Answered by the AI from the course material; no teacher involved.
+  AI_ANSWERED
+  /// The student asked their teacher to look at it.
+  ESCALATED
+  /// A teacher replied.
+  TEACHER_ANSWERED
+}
+
+/// One question asked through an Ask module, with the AI's answer.
+///
+/// Doubles as the teacher inbox: ESCALATED rows are the ones waiting for a
+/// teacher. Written only by the server — the browser never sends an answer —
+/// so neither the AI's words nor the teacher's can be forged by a client.
+model Question {
+  id               String         @id @default(cuid())
+  courseId         String
+  moduleInstanceId String
+  userId           String
+  text             String
+  aiAnswer         String
+  /// [{ chunkId, documentTitle, headingPath, excerpt }]. The passage text is
+  /// copied, not referenced, so re-processing a document never breaks the
+  /// sources of an answer given earlier.
+  citations        Json
+  /// The AI judged that the course material actually answers the question.
+  answerable       Boolean        @default(true)
+  status           QuestionStatus @default(AI_ANSWERED)
+  escalatedAt      DateTime?
+  teacherAnswer    String?
+  answeredById     String?
+  answeredAt       DateTime?
+  createdAt        DateTime       @default(now())
+
+  course         Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  moduleInstance ModuleInstance @relation(fields: [moduleInstanceId], references: [id], onDelete: Cascade)
+  user           User           @relation("QuestionAsker", fields: [userId], references: [id], onDelete: Cascade)
+  answeredBy     User?          @relation("QuestionAnswerer", fields: [answeredById], references: [id], onDelete: SetNull)
+
+  @@index([moduleInstanceId, userId, createdAt])
+  @@index([courseId, status])
+}
+
+// ------------------------------------------------- gamification
+
+/// Append-only XP ledger. Totals, levels and streaks are computed from it when
+/// read, so they can never drift from what was actually earned.
+model XpEvent {
+  id               String   @id @default(cuid())
+  userId           String
+  courseId         String
+  /// Plain column, not a relation: deleting a module must not take back XP
+  /// that was already earned on it.
+  moduleInstanceId String?
+  /// The learning event that earned it: "card_reviewed", "quiz_submitted", …
+  type             String
+  /// Idempotency key: one (user, type, refId) can only ever earn once.
+  refId            String
+  /// 0 once the daily cap is reached. The row still counts as activity for
+  /// the streak.
+  amount           Int
+  createdAt        DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, refId])
+  @@index([courseId, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Which achievements a user has unlocked. The definitions live in code
+/// (lib/gamification/achievements.ts); this only records who earned what.
+model UserAchievement {
+  id       String   @id @default(cuid())
+  userId   String
+  /// Matches Achievement.code in code. Never renamed.
+  code     String
+  /// The course whose activity unlocked it — for display only.
+  courseId String?
+  earnedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, code])
+}
+
+/// A student's own gamification preferences.
+model GamificationProfile {
+  userId            String   @id
+  /// Hidden from other students' leaderboards. Teachers still see them.
+  leaderboardOptOut Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Per-course switches, set by the course's teachers.
+model CourseGamification {
+  courseId           String   @id
+  leaderboardEnabled Boolean  @default(true)
+  updatedAt          DateTime @updatedAt
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 }

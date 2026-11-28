@@ -1,9 +1,12 @@
-import { ModuleStatus } from "@prisma/client";
+import { ModuleStatus, type ModuleProgress, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ai } from "@/lib/ai/client";
 import { filterCourseDocumentIds } from "@/lib/knowledge";
-import { createGenerateContext } from "./context";
+import { publishLearningEvents, toLearningEvents } from "@/lib/events";
+import { NO_REWARDS, type Rewards } from "@/lib/events/types";
+import { createActionContext, createGenerateContext } from "./context";
 import { getModule } from "./registry";
+import { ModuleActionError } from "./types";
 
 /**
  * Generation and progress handling shared by every module type. The generic
@@ -126,30 +129,47 @@ export async function getProgress(moduleInstanceId: string, userId: string) {
   });
 }
 
-/** Validates against the module's own progressSchema before persisting. */
+/**
+ * Validates against the module's own progressSchema, persists, then publishes
+ * the learning events the change implies (see LearningModule.events).
+ *
+ * Returns the full payload too, so the caller can work out what the browser
+ * may now see (LearningModule.clientPayload) without loading it twice.
+ */
 export async function saveProgress(opts: {
   moduleInstanceId: string;
+  courseId: string;
   userId: string;
   moduleType: string;
   state: unknown;
-}) {
+}): Promise<{
+  progress: ModuleProgress;
+  /** The validated state that was saved. */
+  state: unknown;
+  rewards: Rewards;
+  /** Full latest payload, or null when nothing was generated yet. */
+  payload: unknown;
+}> {
   const learningModule = getModule(opts.moduleType);
   const parsed = learningModule.progressSchema.parse(opts.state);
+  const where = {
+    moduleInstanceId_userId: { moduleInstanceId: opts.moduleInstanceId, userId: opts.userId },
+  };
 
-  const content = await getLatestContent(opts.moduleInstanceId);
+  const [content, existing] = await Promise.all([
+    getLatestContent(opts.moduleInstanceId),
+    prisma.moduleProgress.findUnique({ where, select: { state: true } }),
+  ]);
+
   let score: number | null = null;
+  let payload: unknown = null;
   if (content) {
-    const payload = learningModule.payloadSchema.parse(content.payload);
+    payload = learningModule.payloadSchema.parse(content.payload);
     score = learningModule.summarizeProgress(parsed, payload).percent;
   }
 
-  return prisma.moduleProgress.upsert({
-    where: {
-      moduleInstanceId_userId: {
-        moduleInstanceId: opts.moduleInstanceId,
-        userId: opts.userId,
-      },
-    },
+  const progress = await prisma.moduleProgress.upsert({
+    where,
     create: {
       moduleInstanceId: opts.moduleInstanceId,
       userId: opts.userId,
@@ -158,6 +178,113 @@ export async function saveProgress(opts: {
     },
     update: { state: parsed as object, score },
   });
+
+  let rewards: Rewards = NO_REWARDS;
+  if (learningModule.events && payload !== null) {
+    const previous = existing
+      ? learningModule.progressSchema.safeParse(existing.state)
+      : null;
+    const drafts = learningModule.events({
+      previous: previous?.success ? previous.data : null,
+      next: parsed,
+      payload,
+    });
+    rewards = await publishLearningEvents(
+      toLearningEvents(drafts, {
+        userId: opts.userId,
+        courseId: opts.courseId,
+        moduleInstanceId: opts.moduleInstanceId,
+      }),
+    );
+  }
+
+  return { progress, state: parsed, rewards, payload };
+}
+
+/** The module instance fields an action context is built from. */
+interface ContextInstance {
+  id: string;
+  courseId: string;
+  moduleType: string;
+  config: Prisma.JsonValue;
+  sourceDocumentIds: string[];
+}
+
+/** One place that turns an instance into a module's sandbox. */
+async function contextFor(instance: ContextInstance, learnerId: string, writable: boolean) {
+  const learningModule = getModule(instance.moduleType);
+  const content = await getLatestContent(instance.id);
+  const payload = content ? learningModule.payloadSchema.safeParse(content.payload) : null;
+
+  return createActionContext({
+    courseId: instance.courseId,
+    moduleInstanceId: instance.id,
+    // same rule as generation: only material that belongs to this course
+    documentIds: await filterCourseDocumentIds(instance.courseId, instance.sourceDocumentIds),
+    learnerId,
+    writable,
+    config: learningModule.configSchema.parse(instance.config),
+    payload: payload?.success ? payload.data : null,
+  });
+}
+
+/**
+ * What the module wants on first paint (LearningModule.loadInitialData), read
+ * on the server for `learnerId`. Undefined for modules that need nothing.
+ * The caller has already authorized the viewer (loadModuleForViewer).
+ */
+export async function loadModuleInitialData(opts: {
+  instance: ContextInstance;
+  learnerId: string;
+}): Promise<unknown> {
+  const learningModule = getModule(opts.instance.moduleType);
+  if (!learningModule.loadInitialData) return undefined;
+  const { ctx } = await contextFor(opts.instance, opts.learnerId, false);
+  return learningModule.loadInitialData(ctx);
+}
+
+/**
+ * Runs one of a module's declared actions inside its sandbox.
+ *
+ * The caller has already authorized the viewer (loadModuleForViewer) and says
+ * whose data this is (`learnerId`) and whether they may write. Everything the
+ * module returns, and every event it emits, is attributed to that learner.
+ */
+export async function runModuleAction(opts: {
+  instance: ContextInstance;
+  learnerId: string;
+  writable: boolean;
+  name: string;
+  input: unknown;
+}): Promise<{ result: unknown; rewards: Rewards }> {
+  const learningModule = getModule(opts.instance.moduleType);
+  const action = learningModule.actions?.[opts.name];
+  if (!action) throw new Error(`Module "${learningModule.key}" has no action "${opts.name}"`);
+
+  if (action.access === "write" && !opts.writable) {
+    throw new ModuleActionError("You can read this module, but not use it.");
+  }
+
+  const input = action.input.safeParse(opts.input);
+  if (!input.success) throw new ModuleActionError(input.error.issues[0].message);
+
+  const { ctx, emitted } = await contextFor(
+    opts.instance,
+    opts.learnerId,
+    opts.writable && action.access === "write",
+  );
+
+  const result = await action.run(ctx, input.data);
+
+  const rewards = await publishLearningEvents(
+    toLearningEvents(emitted, {
+      userId: opts.learnerId,
+      courseId: opts.instance.courseId,
+      moduleInstanceId: opts.instance.id,
+    }),
+  );
+
+  return { result, rewards };
 }
 
 export { ModuleStatus };

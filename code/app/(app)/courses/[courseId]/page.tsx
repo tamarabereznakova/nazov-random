@@ -4,6 +4,9 @@ import { Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireCourseAccess } from "@/lib/auth/guards";
 import { getCourseDocuments } from "@/lib/knowledge";
+import { getCourseGamification } from "@/lib/gamification/service";
+import { countWaitingQuestions } from "@/lib/questions";
+import { MessageCircleQuestion, Trophy } from "lucide-react";
 import { getModule, listModules } from "@/lib/modules/registry";
 import { visibleModulesWhere } from "@/lib/modules/policy";
 import {
@@ -76,7 +79,21 @@ export default async function CoursePage({
       })
     : [];
 
-  const documents = await getCourseDocuments(courseId);
+  const [documents, gamification, waitingQuestions] = await Promise.all([
+    getCourseDocuments(courseId),
+    getCourseGamification(courseId),
+    canTeach ? countWaitingQuestions(courseId) : Promise.resolve(0),
+  ]);
+
+  // Only students are learners. A teacher clicking through their own deck to
+  // check it is not "a learner who started" it.
+  const learnerIds = new Set(
+    members
+      .filter(
+        (m) => m.role === "STUDENT" && m.userId !== course.ownerId && m.user.role !== "ADMIN",
+      )
+      .map((m) => m.userId),
+  );
 
   const shared = modules.filter((m) => m.visibility === "SHARED");
   const myPrivate = modules.filter(
@@ -94,13 +111,24 @@ export default async function CoursePage({
         title={course.title}
         description={course.description ?? undefined}
         action={
-          canTeach ? (
-            <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            {(canTeach || gamification.leaderboardEnabled) && (
+              <ButtonLink variant="secondary" href={`/courses/${courseId}/leaderboard`}>
+                <Trophy className="h-4 w-4" /> Leaderboard
+              </ButtonLink>
+            )}
+            {canTeach && (
+              <ButtonLink variant="secondary" href={`/courses/${courseId}/questions`}>
+                <MessageCircleQuestion className="h-4 w-4" /> Questions
+                {waitingQuestions > 0 && <Badge tone="amber">{waitingQuestions} waiting</Badge>}
+              </ButtonLink>
+            )}
+            {canTeach && (
               <ButtonLink variant="secondary" href={`/courses/${courseId}/settings`}>
                 Settings
               </ButtonLink>
-            </div>
-          ) : undefined
+            )}
+          </div>
         }
       />
 
@@ -128,6 +156,7 @@ export default async function CoursePage({
             items={myPrivate}
             canTeach={canTeach}
             allProgress={allProgress}
+            learnerIds={learnerIds}
           />
 
           <ModuleGroup
@@ -137,6 +166,7 @@ export default async function CoursePage({
             items={shared}
             canTeach={canTeach}
             allProgress={allProgress}
+            learnerIds={learnerIds}
           />
 
           {canTeach && (
@@ -147,6 +177,7 @@ export default async function CoursePage({
               items={studentsPrivate}
               canTeach={canTeach}
               allProgress={allProgress}
+              learnerIds={learnerIds}
               showOwner
             />
           )}
@@ -286,6 +317,7 @@ function ModuleGroup({
   canTeach,
   allProgress,
   showOwner,
+  learnerIds,
 }: {
   title: string;
   hint: string;
@@ -294,6 +326,8 @@ function ModuleGroup({
   canTeach: boolean;
   allProgress: { moduleInstanceId: string; userId: string; score: number | null }[];
   showOwner?: boolean;
+  /** Students of the course: only their progress counts as "learners started". */
+  learnerIds: ReadonlySet<string>;
 }) {
   // a group with nothing to show and nothing useful to say stays out of the way
   if (items.length === 0 && !emptyText) return null;
@@ -342,7 +376,7 @@ function ModuleGroup({
                         {formatDate(instance.createdAt)}
                         {canTeach &&
                           instance.visibility === "SHARED" &&
-                          ` · ${rows.length} learner(s) started`}
+                          ` · ${rows.filter((r) => learnerIds.has(r.userId)).length} learner(s) started`}
                       </p>
                     </div>
                     {score != null && (

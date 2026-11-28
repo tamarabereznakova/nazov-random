@@ -30,3 +30,18 @@ export const quizProgressSchema = z
 export type QuizConfig = z.infer<typeof quizConfigSchema>;
 export type QuizPayload = z.infer<typeof quizPayloadSchema>;
 export type QuizProgress = z.infer<typeof quizProgressSchema>;
+
+/**
+ * The quiz as the browser receives it. Until the learner submits, the answer
+ * key (correctIndex) and the explanations stay on the server — otherwise
+ * view-source would be a cheat sheet. See quizModule.clientPayload.
+ */
+export interface QuizClientPayload {
+  questions: {
+    question: string;
+    options: string[];
+    sourceChunkIds: string[];
+    correctIndex?: number;
+    explanation?: string;
+  }[];
+}
