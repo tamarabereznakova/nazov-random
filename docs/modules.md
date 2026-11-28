@@ -9,11 +9,11 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
 | `flashcards` | Flip-card decks with spaced repetition | kartičky | Phase 6 (first) | Tami |
 | `quiz` | Test prep quizzes by week, lecture or topic | príprava na test | Phase 6 (contract test) | Tami |
 | `explainer` | Detailed, layered explanations of concepts | detailné vysvetlenie | Next | Maťo |
-| `summary` | Lecture processing into a structured summary and key points | spracovanie lekcií | Next |  |
+| `summary` | Lecture processing into a structured summary and key points | spracovanie lekcií | Next | . |
 | `ask` | Follow-up questions answered from the materials, with "ask the teacher" | doplnkové otázky | Later | Peťew |
 | `weakspots` | Targeted practice on the topics a student keeps getting wrong | weak spots | Later | Val |
-| `tasks` | Teacher-defined specific assignments with submissions | špecifické úlohy | Later |  |
-| `gamification` | XP, levels, daily streaks, achievements and leaderboard, driven by events from the other modules | leaderboard, daily streak, achievementy, levely | After flashcards and quiz |  |
+| `tasks` | Teacher-defined specific assignments with submissions | špecifické úlohy | Later | . |
+| `gamification` | XP, levels, daily streaks, achievements and leaderboard, driven by events from the other modules | leaderboard, daily streak, achievementy, levely | After flashcards and quiz | . |
 | `moodle` | Moodle login (LTI 1.3), role and course mapping, grade passback to the Moodle gradebook | moodle login, hodnotenie | Later (optional for the hackathon) | Maťu |
 
 `gamification` and `moodle` are service modules (sections 2.8 and 2.9): they generate no content and react to events from the other modules. Not modules (platform services, see section 4): text-to-speech, material upload and ingestion.
