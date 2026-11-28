@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GenerateContext } from "@/lib/modules/types";
+import { planConceptChanges } from "@/lib/ingest/concepts";
 import { conceptNameKey, evidenceTarget, nextMastery } from "@/lib/mastery/rules";
 import { explainerModule } from "@/modules/explainer/module";
 import { generateWeakspots } from "@/modules/weakspots/generate";
@@ -106,6 +107,34 @@ describe("weak spots", () => {
     // no material behind the topics, so generation stops — after ranking
     await expect(generateWeakspots(ctx, { maxTopics: 1, practiceType: "flashcards" })).rejects.toThrow();
     expect(asked).toEqual([["c1", "c2"]]);
+  });
+});
+
+describe("re-processing keeps concepts (and the mastery that hangs off them)", () => {
+  const fields = (name: string) => ({ name, definition: `${name} is…`, importance: 3 });
+
+  it("updates surviving concepts in place, creates new ones, deletes vanished ones", () => {
+    const plan = planConceptChanges(
+      [
+        { id: "a", name: "Calvin cycle" },
+        { id: "b", name: "Limiting factors" },
+        { id: "c", name: "Because" },
+      ],
+      [fields("calvin  cycle"), fields("Limiting factors"), fields("RuBisCO")],
+    );
+    expect(plan.updates.map((u) => u.id)).toEqual(["a", "b"]);
+    expect(plan.creates.map((c) => c.name)).toEqual(["RuBisCO"]);
+    expect(plan.deleteIds).toEqual(["c"]);
+  });
+
+  it("never reuses one row for two incoming concepts", () => {
+    const plan = planConceptChanges(
+      [{ id: "a", name: "ATP" }],
+      [fields("ATP"), fields("atp")],
+    );
+    expect(plan.updates.map((u) => u.id)).toEqual(["a"]);
+    expect(plan.creates).toHaveLength(1);
+    expect(plan.deleteIds).toEqual([]);
   });
 });
 

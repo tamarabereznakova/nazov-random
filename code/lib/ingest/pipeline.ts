@@ -5,6 +5,7 @@ import { PIPELINE_VERSION } from "@/lib/ai/models";
 import { storage } from "@/lib/storage";
 import { toVectorLiteral } from "@/lib/db/vector";
 import { chunkBlocks, estimateTokens } from "./chunker";
+import { planConceptChanges } from "./concepts";
 import { extractDocumentInsight } from "./extract";
 import { parserFor } from "./parsers";
 
@@ -92,11 +93,28 @@ export async function runIngest(sourceFileId: string): Promise<IngestResult> {
         let docId: string;
         if (existing) {
           await tx.knowledgeChunk.deleteMany({ where: { documentId: existing.id } });
-          await tx.concept.deleteMany({ where: { documentId: existing.id } });
-          await tx.knowledgeDocument.update({
-            where: { id: existing.id },
-            data: { ...fields, concepts: { create: concepts } },
-          });
+          await tx.knowledgeDocument.update({ where: { id: existing.id }, data: fields });
+
+          // Concepts are matched by name rather than replaced wholesale:
+          // students' mastery hangs off concept ids and is deleted with them.
+          const plan = planConceptChanges(
+            await tx.concept.findMany({
+              where: { documentId: existing.id },
+              select: { id: true, name: true },
+            }),
+            concepts,
+          );
+          for (const { id, data } of plan.updates) {
+            await tx.concept.update({ where: { id }, data });
+          }
+          if (plan.creates.length > 0) {
+            await tx.concept.createMany({
+              data: plan.creates.map((c) => ({ ...c, documentId: existing.id })),
+            });
+          }
+          if (plan.deleteIds.length > 0) {
+            await tx.concept.deleteMany({ where: { id: { in: plan.deleteIds } } });
+          }
           docId = existing.id;
         } else {
           const created = await tx.knowledgeDocument.create({
