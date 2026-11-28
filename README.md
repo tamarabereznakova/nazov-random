@@ -1,0 +1,2 @@
+# nazov-random
+dame potom
