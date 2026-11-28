@@ -3,6 +3,7 @@
 import { createElement, type ComponentType } from "react";
 import { AskRenderer } from "@/modules/ask/Renderer";
 import { FlashcardsRenderer } from "@/modules/flashcards/Renderer";
+import { ExplainerRenderer } from "@/modules/explainer/Renderer";
 import { QuizRenderer } from "@/modules/quiz/Renderer";
 import { WeakspotsRenderer } from "@/modules/weakspots/Renderer";
 
@@ -20,6 +21,7 @@ const RENDERERS: Record<string, ComponentType<any>> = {
   flashcards: FlashcardsRenderer,
   quiz: QuizRenderer,
   ask: AskRenderer,
+  explainer: ExplainerRenderer,
   weakspots: WeakspotsRenderer,
 };
 

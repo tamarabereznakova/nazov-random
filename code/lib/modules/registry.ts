@@ -1,5 +1,6 @@
 import { askModule } from "@/modules/ask/module";
 import { flashcardsModule } from "@/modules/flashcards/module";
+import { explainerModule } from "@/modules/explainer/module";
 import { quizModule } from "@/modules/quiz/module";
 import type { LearningModule } from "./types";
 import { weakspotsModule } from "@/modules/weakspots/module";
@@ -16,6 +17,7 @@ const MODULES: LearningModule<any, any, any>[] = [
   flashcardsModule,
   quizModule,
   askModule,
+  explainerModule,
   weakspotsModule,
 ];
 

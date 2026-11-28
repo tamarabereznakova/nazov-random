@@ -40,14 +40,14 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
 - **Renderer:** one question at a time, immediate or end-of-test feedback (config option), result screen with review of wrong answers.
 - **Events emitted:** `quiz_submitted` with per-concept correctness (feeds weak spots).
 
-### 2.3 `explainer`
+### 2.3 `explainer` *(implemented, `code/modules/explainer/`)*
 
 - **Purpose:** detailed explanation of a concept or lecture section, adjustable depth.
-- **Config:** `{ conceptIds | documentId, level: "simple" | "standard" | "deep", includeExamples }`
-- **Payload:** `{ sections: { conceptId, title, body (markdown), examples[], sourceChunkIds }[] }`
-- **Progress:** `{ sectionsRead, lastSection }`
-- **Generation:** retrieve chunks per concept, generate an explanation grounded only in those chunks (citations required by schema).
-- **Renderer:** readable article with expandable sections and a "listen" button (uses the TTS service).
+- **Config:** `{ level: "simple" | "standard" | "deep", maxSections, includeExamples, focus? }`. Differs from the first sketch in two ways. There is no `documentId`: the source documents come from the "Generate from" selection on the create form, like every other module. And there is no `conceptIds`: the config form has no multi-select, so concepts are picked by importance, or narrowed by the free-text `focus` (it keeps the concepts the focus, or the passages it retrieves, actually mention).
+- **Payload:** `{ sections: { conceptId?, title, body (markdown), examples[], sourceChunkIds (at least one) }[] }`.
+- **Progress:** `{ sectionsRead: number[], lastSection }`. `sectionsRead` holds the indexes of sections the learner has opened; it is recorded on a real click, never on page load.
+- **Generation:** for each chosen concept, `search` retrieves its passages (falling back to `sample` when chunks have no vectors yet), then one `structured()` call writes all sections. The model cites short labels (`S1`…), which are mapped back to real chunk ids; invented labels are dropped, and a section left with no valid citation falls back to the passages retrieved for its concept. Citation markers the model writes into the body anyway are stripped. Grounding rests on the prompt plus these citations and is **not verified** against the sources.
+- **Renderer:** expandable sections with a progress bar, a small safe markdown renderer (no HTML, no links), an examples box, and a **Listen** button using the browser's speech synthesis. There is no TTS service yet (platform gap 6), so Listen reads in the browser's default voice and may not pronounce Slovak well.
 
 ### 2.4 `summary`
 

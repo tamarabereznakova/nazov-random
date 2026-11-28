@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { askModule } from "@/modules/ask/module";
+import { explainerModule } from "@/modules/explainer/module";
 import { flashcardsModule } from "@/modules/flashcards/module";
 import { quizModule } from "@/modules/quiz/module";
 import type { LearningModule } from "@/lib/modules/types";
@@ -7,7 +8,12 @@ import type { LearningModule } from "@/lib/modules/types";
 // Registry is not imported here: it pulls in the Prisma client and the OpenAI
 // connector. The contract is what matters, so the modules are checked directly.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const MODULES: LearningModule<any, any, any>[] = [flashcardsModule, quizModule, askModule];
+const MODULES: LearningModule<any, any, any>[] = [
+  flashcardsModule,
+  quizModule,
+  askModule,
+  explainerModule,
+];
 
 /** Modules that keep progress in the browser (Ask keeps it on the server). */
 const WITH_PROGRESS_FIELDS = MODULES.filter(
