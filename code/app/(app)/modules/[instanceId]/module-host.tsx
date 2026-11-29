@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useOptimistic, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui";
 import { mergeRewards, type Rewards } from "@/lib/events/types";
 import { ModuleRenderer } from "@/lib/modules/renderers";
 import { callModuleAction, saveProgressAction } from "../actions";
@@ -44,6 +46,10 @@ export function ModuleHost({
   const [rewards, setRewards] = useState<Rewards | null>(null);
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // the module was regenerated while this page was open, so nothing here can
+  // be saved any more; the page offers the new version instead
+  const [stale, setStale] = useState(false);
+  const router = useRouter();
 
   // quick successive rewards (+1 XP per card) add up in one toast
   const addRewards = useCallback((next: Rewards) => {
@@ -59,9 +65,7 @@ export function ModuleHost({
       try {
         const result = await saveProgressAction(moduleInstanceId, generation, next);
         if (result.stale) {
-          setError(
-            "This module was regenerated since you opened it, so this was not saved. Reload the page to get the new version.",
-          );
+          setStale(true);
           return;
         }
         if (result.payload !== undefined) setPayload(result.payload);
@@ -91,10 +95,22 @@ export function ModuleHost({
 
   return (
     <div className="space-y-4">
-      {error && (
-        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-          {error}
-        </p>
+      {(stale || error) && (
+        // sticky: a learner halfway down a quiz has to see that their answers
+        // are not being saved, rather than find out after submitting
+        <div className="sticky top-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <span>
+            {stale
+              ? "This module was regenerated since you opened it, so your answers here are no longer saved."
+              : error}
+          </span>
+          {stale && (
+            // a new key for the host (the content id) remounts it fresh
+            <Button type="button" className="px-3 py-1.5 text-xs" onClick={() => router.refresh()}>
+              Load the new version
+            </Button>
+          )}
+        </div>
       )}
       <ModuleRenderer
         moduleType={moduleType}

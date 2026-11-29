@@ -151,7 +151,9 @@ async function main() {
     });
     console.log(`   ${moduleType}: progress saved, score=${saved.score}`);
 
-    // a page left open on the replaced content must not write into the new one
+    // a page left open on the replaced content must not write into the new
+    // one — a hard check: accepting it would bring the original bug back
+    let staleRejected = false;
     try {
       await saveProgress({
         moduleInstanceId: instance.id,
@@ -161,11 +163,11 @@ async function main() {
         generation: content.generation,
         state: progressState,
       });
-      console.log(`   ${moduleType}: !! progress for replaced content was accepted`);
     } catch (err) {
       if (!(err instanceof StaleContentError)) throw err;
-      console.log(`   ${moduleType}: progress for replaced content rejected ✓`);
+      staleRejected = true;
     }
+    check(`${moduleType}: progress for replaced content is rejected`, staleRejected);
 
     // invalid progress must be rejected by the module's own schema
     try {
