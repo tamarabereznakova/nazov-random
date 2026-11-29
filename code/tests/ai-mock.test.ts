@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mockEmbedding } from "@/lib/ai/mock";
+import { canBypassMock } from "@/lib/ai/client";
+import type { ResolvedAiSettings } from "@/lib/ai/settings";
 
 /**
  * Mock vectors must match whatever width the database column has, since the
@@ -23,5 +25,41 @@ describe("mockEmbedding", () => {
     const v = mockEmbedding("anything", 1024);
     const norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0));
     expect(norm).toBeCloseTo(1, 6);
+  });
+});
+
+/**
+ * A module's `preferReal` may override MOCK_AI from the environment, but mock
+ * mode switched on in the admin settings promises "no provider calls".
+ */
+describe("canBypassMock", () => {
+  const settings = (
+    over: Partial<ResolvedAiSettings> & { mockSource?: "db" | "env" },
+  ): ResolvedAiSettings => ({
+    baseUrl: null,
+    apiKey: "sk-test",
+    chatModel: "m",
+    embeddingModel: "e",
+    mocked: true,
+    source: {
+      baseUrl: "default",
+      apiKey: "env",
+      chatModel: "env",
+      embeddingModel: "env",
+      mockMode: over.mockSource ?? "env",
+    },
+    ...over,
+  });
+
+  it("lets a module bypass MOCK_AI set in the environment", () => {
+    expect(canBypassMock(settings({ mockSource: "env" }))).toBe(true);
+  });
+
+  it("never bypasses mock mode an admin switched on", () => {
+    expect(canBypassMock(settings({ mockSource: "db" }))).toBe(false);
+  });
+
+  it("cannot bypass without an API key", () => {
+    expect(canBypassMock(settings({ mockSource: "env", apiKey: "" }))).toBe(false);
   });
 });

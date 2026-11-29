@@ -31,11 +31,13 @@ export class AiError extends Error {
 let cached: { fingerprint: string; client: OpenAI } | null = null;
 
 /**
- * Whether a real provider call is even possible: a key to authenticate with.
- * Used to decide if a `preferReal` request can bypass mock mode.
+ * Whether a `preferReal` request may bypass mock mode: there is a key to
+ * authenticate with, and mock mode is not the admin's own choice. MOCK_AI in
+ * the environment is a deployment default that a module may override; the
+ * admin page's switch promises "no provider calls" and is always respected.
  */
-function canCallProvider(settings: ResolvedAiSettings): boolean {
-  return settings.apiKey.length > 0;
+export function canBypassMock(settings: ResolvedAiSettings): boolean {
+  return settings.apiKey.length > 0 && settings.source.mockMode !== "db";
 }
 
 /** The real provider call behind ai.structured(), with retry and validation. */
@@ -198,14 +200,14 @@ export const ai = {
     mock?: MockHint;
     /**
      * Ask the configured provider anyway when mock mode is on only because
-     * of an inherited/global switch, and fall back to the fixture only if no
+     * of MOCK_AI in the environment (never when an admin switched it on), and fall back to the fixture only if no
      * provider is usable or the call fails. A real answer beats a placeholder.
      */
     preferReal?: boolean;
   }): Promise<z.output<T>> {
     const settings = await getAiSettings();
     const callProvider =
-      opts.preferReal === true && opts.mock !== undefined && canCallProvider(settings);
+      opts.preferReal === true && opts.mock !== undefined && canBypassMock(settings);
 
     if (settings.mocked && !callProvider) {
       if (!opts.mock) {

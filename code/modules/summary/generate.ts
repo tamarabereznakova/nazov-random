@@ -81,7 +81,8 @@ export async function generateSummary(
       ...MOCK,
     }),
     // A real, grounded summary is the whole point of this module: when a
-    // provider is configured, use it even if global mock mode is on.
+    // provider is configured, use it even if MOCK_AI is set in the environment
+    // (mock mode switched on by an admin still wins).
     preferReal: true,
   });
 

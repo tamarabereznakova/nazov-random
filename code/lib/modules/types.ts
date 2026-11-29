@@ -16,7 +16,11 @@ export interface ModuleAi {
     schemaName: string;
     temperature?: number;
     mock?: () => unknown;
-    /** Use the configured provider even in mock mode, falling back to `mock`. */
+    /**
+     * Use the configured provider even when MOCK_AI is set in the environment,
+     * falling back to `mock`. Mock mode switched on in the admin settings is
+     * always respected.
+     */
     preferReal?: boolean;
   }): Promise<z.output<T>>;
   /** Whether calls are served from fixtures right now. */
