@@ -29,6 +29,12 @@ export const XP_RULES: Record<string, XpRule> = {
   section_read: { xp: 2, dailyCap: 20 },
   // opening a summary is quick, and counts once per summary
   summary_read: { xp: 2, dailyCap: 10 },
+  // a task is real work: handing one in pays most, once per task
+  task_submitted: { xp: 15, dailyCap: 45 },
+  // a grade is the teacher's doing, so it pays nothing itself; it is recorded
+  // so achievements can count graded work. Top marks pay like a mastered quiz.
+  task_graded: { xp: 0 },
+  task_mastered: { xp: 10, dailyCap: 30 },
 };
 
 /** Events from a module this file has never heard of still count a little,

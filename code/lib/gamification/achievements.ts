@@ -27,6 +27,7 @@ export type AchievementIcon =
   | "message"
   | "book"
   | "scroll"
+  | "clipboard"
   | "crosshair"
   | "flame"
   | "star";
@@ -43,6 +44,7 @@ export const ACHIEVEMENT_CATEGORIES = [
   { key: "ask", label: "Ask" },
   { key: "explainer", label: "Explainers" },
   { key: "summary", label: "Summaries" },
+  { key: "tasks", label: "Tasks" },
   { key: "weakspots", label: "Weak spots" },
   { key: "streak", label: "Streaks" },
   { key: "level", label: "Levels" },
@@ -188,6 +190,34 @@ export const ACHIEVEMENTS: Achievement[] = [
     category: "summary",
     goal: 5,
     progress: (s) => count(s, "summary_read"),
+  },
+  {
+    code: "first_task",
+    name: "Assignment done",
+    description: "Hand in your first task.",
+    icon: "clipboard",
+    category: "tasks",
+    goal: 1,
+    progress: (s) => count(s, "task_submitted"),
+  },
+  {
+    code: "hard_worker",
+    name: "Hard worker",
+    description: "Hand in 5 tasks.",
+    icon: "clipboard",
+    category: "tasks",
+    goal: 5,
+    progress: (s) => count(s, "task_submitted"),
+  },
+  {
+    // only a teacher's grade counts: the AI's first look is never a grade
+    code: "top_marks",
+    name: "Top marks",
+    description: "Get 90% or more on a task from your teacher.",
+    icon: "clipboard",
+    category: "tasks",
+    goal: 1,
+    progress: (s) => count(s, "task_mastered"),
   },
   {
     // a weak-spots practice is a quiz or a deck: finishing it is submitting

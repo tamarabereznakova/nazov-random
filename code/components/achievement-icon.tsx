@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  ClipboardCheck,
   Crosshair,
   Flame,
   Layers,
@@ -19,6 +20,7 @@ const ICONS: Record<IconName, typeof Star> = {
   message: MessageCircleQuestion,
   book: BookOpen,
   scroll: ScrollText,
+  clipboard: ClipboardCheck,
   crosshair: Crosshair,
   flame: Flame,
   star: Star,

@@ -256,6 +256,15 @@ describe("achievements", () => {
     ).toContain("weak_spot_hunter");
   });
 
+  it("count tasks handed in, and only a teacher's top marks", () => {
+    expect(unlocked({ task_submitted: 1 })).toContain("first_task");
+    expect(unlocked({ task_submitted: 4 })).not.toContain("hard_worker");
+    expect(unlocked({ task_submitted: 5 })).toContain("hard_worker");
+    // graded is not the same as graded well
+    expect(unlocked({ task_submitted: 1, task_graded: 1 })).not.toContain("top_marks");
+    expect(unlocked({ task_mastered: 1 })).toContain("top_marks");
+  });
+
   it("count the summaries read", () => {
     expect(unlocked({ summary_read: 1 })).toContain("big_picture");
     expect(unlocked({ summary_read: 4 })).not.toContain("revision_ready");
