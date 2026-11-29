@@ -179,7 +179,7 @@ function ConfigFieldInput({ field }: { field: ConfigField }) {
       <Input
         id={name}
         name={name}
-        type={field.type === "number" ? "number" : "text"}
+        type={field.type === "number" || field.type === "date" ? field.type : "text"}
         min={field.min}
         max={field.max}
         defaultValue={

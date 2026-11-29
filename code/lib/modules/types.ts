@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { ChunkHit } from "@/lib/knowledge";
 import type { LearningEventDraft } from "@/lib/events/types";
 import type { QuestionInbox } from "@/lib/questions/types";
+import type { TaskSubmissions } from "@/lib/tasks/types";
 
 /** The AI connector as a module sees it. */
 export interface ModuleAi {
@@ -87,6 +88,11 @@ export interface ActionContext<TConfig = unknown, TPayload = unknown> {
   /** The course's question inbox, scoped to this learner and this module. */
   questions: QuestionInbox;
   /**
+   * Hand-ins for a task module: the learner's own, and for the course's
+   * teachers everyone's, with grading. Scoped to this module.
+   */
+  tasks: TaskSubmissions;
+  /**
    * Reports something the learner did ("question_asked"). What it is worth —
    * XP, a streak day — is for the consumers to decide. "write" actions only.
    */
@@ -170,7 +176,8 @@ export interface ProgressSummary {
 export interface ConfigField {
   name: string;
   label: string;
-  type: "number" | "text" | "select" | "checkbox";
+  /** "date" sends "YYYY-MM-DD", or nothing when left empty. */
+  type: "number" | "text" | "select" | "checkbox" | "date";
   defaultValue?: string | number | boolean;
   options?: { value: string; label: string }[];
   min?: number;
@@ -196,6 +203,11 @@ export interface LearningModule<
    * class would show every student the teacher's data.
    */
   personal?: boolean;
+  /**
+   * Set by teachers for their class (a task, an assignment). Only the
+   * course's teachers can create one; students never see it offered.
+   */
+  forTeachers?: boolean;
 
   configSchema: z.ZodType<TConfig>;
   payloadSchema: z.ZodType<TPayload>;

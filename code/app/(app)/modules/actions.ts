@@ -75,6 +75,9 @@ export async function createModuleAction(
       error: `${learningModule.name} is personal: each student creates their own from their own progress.`,
     };
   }
+  if (learningModule.forTeachers && !canTeach) {
+    return { error: `Only the course's teachers can set a ${learningModule.name.toLowerCase()}.` };
+  }
 
   // only the keys the module declared, so stray form fields cannot smuggle in config
   const rawConfig: Record<string, unknown> = {};

@@ -47,6 +47,8 @@ model User {
 
   questionsAsked      Question[]           @relation("QuestionAsker")
   questionsAnswered   Question[]           @relation("QuestionAnswerer")
+  taskSubmissions     TaskSubmission[]     @relation("TaskSubmitter")
+  tasksGraded         TaskSubmission[]     @relation("TaskGrader")
   xpEvents            XpEvent[]
   achievements        UserAchievement[]
   gamificationProfile GamificationProfile?
@@ -124,6 +126,7 @@ model Course {
   sourceFiles     SourceFile[]
   moduleInstances ModuleInstance[]
   questions       Question[]
+  taskSubmissions TaskSubmission[]
   xpEvents        XpEvent[]
   gamification    CourseGamification?
   lmsLinks        LmsCourseLink[]
@@ -267,6 +270,7 @@ model ModuleInstance {
   contents         ModuleContent[]
   progress         ModuleProgress[]
   questions        Question[]
+  taskSubmissions  TaskSubmission[]
   lmsResourceLinks LmsResourceLink[]
 
   @@index([courseId])
@@ -381,6 +385,41 @@ model Question {
 
   @@index([moduleInstanceId, userId, createdAt])
   @@index([courseId, status])
+}
+
+// ------------------------------------------------- tasks
+
+/// A learner's answer to a task module, and the teacher's mark. Written only
+/// by the server (lib/tasks): the browser saves nothing here, so a learner can
+/// never grade their own work.
+model TaskSubmission {
+  id               String    @id @default(cuid())
+  courseId         String
+  moduleInstanceId String
+  userId           String
+  /// The answer as last handed in. It can be replaced until it is graded.
+  text             String
+  /// Hand-ins so far. Capped, because each one can ask the AI for feedback.
+  attempts         Int       @default(1)
+  /// The last hand-in came after the task's due date.
+  late             Boolean   @default(false)
+  submittedAt      DateTime  @default(now())
+  /// The AI's first look: { summary, strengths, improvements, suggestedScore }.
+  /// Advice for the learner and a starting point for the teacher, not a grade.
+  aiReview         Json?
+  /// 0–100, set by a teacher. Null until graded; a graded answer is final.
+  grade            Int?
+  feedback         String?
+  gradedById       String?
+  gradedAt         DateTime?
+
+  course         Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  moduleInstance ModuleInstance @relation(fields: [moduleInstanceId], references: [id], onDelete: Cascade)
+  user           User           @relation("TaskSubmitter", fields: [userId], references: [id], onDelete: Cascade)
+  gradedBy       User?          @relation("TaskGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+
+  @@unique([moduleInstanceId, userId])
+  @@index([courseId])
 }
 
 // ------------------------------------------------- gamification

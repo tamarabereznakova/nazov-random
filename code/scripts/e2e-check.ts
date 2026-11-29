@@ -11,8 +11,9 @@
  * regeneration gives every learner), study-material privacy
  * (the list filter, cross-course document rejection, the generation lock),
  * modules surviving a re-process, the Ask module end to end (answer, sources,
- * escalation, teacher reply, access rules) and gamification (XP once only, no
- * XP for teachers, rewards, stats, leaderboard privacy).
+ * escalation, teacher reply, access rules), gamification (XP once only, no
+ * XP for teachers, rewards, stats, leaderboard privacy) and tasks (hand-in with
+ * an AI first look, who may grade, a grade reaching the learner as XP).
  *
  * The access LOADER (lib/modules/access.ts) needs a request context to read the
  * session, so it is exercised through the browser, not here.
@@ -532,6 +533,90 @@ async function main() {
     "…while they still see themself, marked hidden",
     (await board(learner.id, false)).rows.some((r) => r.isViewer && r.hidden),
   );
+
+  console.log("— tasks");
+  {
+    const { instance: taskInstance, content: taskContent } = await sharedModule("tasks", "E2E Task");
+    extra.push(taskInstance.id);
+    const taskPayload = getModule("tasks").payloadSchema.parse(taskContent.payload) as {
+      rubric: { points: number }[];
+    };
+    check(
+      "a task comes with a rubric out of 100",
+      taskPayload.rubric.reduce((sum, c) => sum + c.points, 0) === 100,
+    );
+
+    type Submission = { id: string; attempts: number; aiReview: unknown };
+    const task = (who: { id: string; teaches: boolean }, name: string, input: unknown) =>
+      runModuleAction({
+        instance: taskInstance,
+        learnerId: who.id,
+        writable: true,
+        name,
+        input,
+        viewerCanTeach: who.teaches,
+      });
+    const asLearner = { id: learner.id, teaches: false };
+    const asTeacher = { id: teacher.id, teaches: true };
+
+    const handedIn = await task(asLearner, "submit", { text: "Osmosis moves water across a membrane." });
+    const first = (handedIn.result as { submission: Submission }).submission;
+    check("a learner hands in and gets an AI first look", first.aiReview !== null);
+    check("handing in earns XP", handedIn.rewards.xp === 15);
+    check(
+      "…and unlocks Assignment done",
+      handedIn.rewards.achievements.some((a) => a.code === "first_task"),
+    );
+    const again = await task(asLearner, "submit", {
+      text: "Osmosis moves water across a semi-permeable membrane.",
+    });
+    check(
+      "handing in again replaces the answer and pays nothing more",
+      (again.result as { submission: Submission }).submission.attempts === 2 &&
+        again.rewards.xp === 0,
+    );
+
+    check(
+      "a student cannot grade",
+      await refused(() => task(asLearner, "grade", { submissionId: first.id, grade: 100 })),
+    );
+    check("a teacher cannot hand in", await refused(() => task(asTeacher, "submit", { text: "x" })));
+
+    const teacherView = (await loadModuleInitialData({
+      instance: taskInstance,
+      learnerId: teacher.id,
+      viewerCanTeach: true,
+    })) as { view: string; submissions: { learner?: { name: string } }[] };
+    check(
+      "the teacher sees the hand-in with the learner's name",
+      teacherView.view === "teacher" &&
+        teacherView.submissions.some((s) => s.learner?.name === "E2E Learner"),
+    );
+
+    const graded = await task(asTeacher, "grade", {
+      submissionId: first.id,
+      grade: 95,
+      feedback: "Clear and correct.",
+    });
+    check("grading earns the teacher nothing", graded.rewards.xp === 0);
+    const row = await prisma.taskSubmission.findUniqueOrThrow({ where: { id: first.id } });
+    check("the grade is stored, with who gave it", row.grade === 95 && row.gradedById === teacher.id);
+    const topMarks = await prisma.xpEvent.findFirst({
+      where: { userId: learner.id, type: "task_mastered" },
+    });
+    check(
+      "top marks pay the learner, dated when they handed in (not a streak day)",
+      topMarks?.amount === 10 && topMarks.createdAt.getTime() === row.submittedAt.getTime(),
+    );
+    check(
+      "…and unlock Top marks",
+      (await listAchievements(learner.id)).some((a) => a.code === "top_marks" && a.earnedAt),
+    );
+    check(
+      "a graded answer can no longer be changed",
+      await refused(() => task(asLearner, "submit", { text: "Changed my mind." })),
+    );
+  }
 
   await prisma.moduleInstance.deleteMany({ where: { id: { in: extra } } });
   await prisma.user.delete({ where: { id: learner.id } });

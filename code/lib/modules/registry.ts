@@ -3,6 +3,7 @@ import { flashcardsModule } from "@/modules/flashcards/module";
 import { explainerModule } from "@/modules/explainer/module";
 import { quizModule } from "@/modules/quiz/module";
 import { summaryModule } from "@/modules/summary/module";
+import { tasksModule } from "@/modules/tasks/module";
 import type { LearningModule } from "./types";
 import { weakspotsModule } from "@/modules/weakspots/module";
 
@@ -21,6 +22,7 @@ const MODULES: LearningModule<any, any, any>[] = [
   explainerModule,
   weakspotsModule,
   summaryModule,
+  tasksModule,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

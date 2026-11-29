@@ -193,9 +193,10 @@ export default async function CoursePage({
               chunkCount: d._count.chunks,
             }))}
             // personal modules (weak spots) are built from the creator's own
-            // data, so teachers cannot make a class copy of them
+            // data, so teachers cannot make a class copy of them; tasks are
+            // set by teachers, so students are not offered them
             modules={listModules()
-              .filter((m) => !(canTeach && m.personal))
+              .filter((m) => (canTeach ? !m.personal : !m.forTeachers))
               .map((m) => ({
                 key: m.key,
                 name: m.name,
