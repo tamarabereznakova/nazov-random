@@ -154,9 +154,18 @@ is served from deterministic offline fixtures — the whole app is demoable with
 no cost. Mock embeddings are hash-derived, so vector search *runs* but its
 rankings are meaningless; set a real key to get useful retrieval.
 
+One exception: a call that passes `preferReal` (the summary module does) still
+asks the provider when a key is set and mock mode comes only from `MOCK_AI` in
+the environment, and falls back to its fixture if that call fails. Mock mode
+switched on in the admin page is always respected. Outside mock mode a failed
+call is always an error, never a fixture: placeholder text must not be saved as
+if it were real content.
+
 ```bash
 # .env
 OPENAI_API_KEY="sk-..."
+# OpenAI-compatible endpoint when not set in the admin page; BASE_URL also works
+OPENAI_BASE_URL="https://..."
 MOCK_AI="0"
 ```
 
@@ -306,9 +315,10 @@ with a comment.
 |---|---|---|
 | `events(change)` | Describe what a progress change means (`card_reviewed`, `quiz_submitted`). Pure, runs on the server. Gamification and mastery listen; the module never knows. | flashcards, quiz, explainer, weakspots, summary |
 | `clientPayload(payload, progress, viewer)` | Decide what the browser may see. | quiz, weakspots — answer key stays on the server until submit |
-| `actions` | Server-side calls the Renderer makes through `runAction(name, input)`. Each declares `access: "read" \| "write"` and a zod `input`; the core does the access check and gives it a narrow `ActionContext` (search, AI, the learner's question inbox, `emit`). | ask |
-| `loadInitialData(ctx)` | Data the Renderer needs on first paint, read on the server and passed as `initialData`. Do not load data with an action from `useEffect`: server actions are for changes, and one fired during the first page load can hang. | ask |
+| `actions` | Server-side calls the Renderer makes through `runAction(name, input)`. Each declares `access: "read" \| "write"` and a zod `input`; the core does the access check and gives it a narrow `ActionContext` (search, AI, the learner's question inbox, task hand-ins, `emit`). | ask, tasks |
+| `loadInitialData(ctx)` | Data the Renderer needs on first paint, read on the server and passed as `initialData`. Do not load data with an action from `useEffect`: server actions are for changes, and one fired during the first page load can hang. | ask, tasks |
 | `personal: true` | Built from the creator's own data, so only students can create it (hidden from teachers, refused on the server). | weakspots |
+| `forTeachers: true` | Set by teachers for their class, so only the course's teachers can create it (hidden from students, refused on the server). | tasks |
 
 Events can also carry **mastery evidence**: a list of items, each naming concepts
 (`conceptIds`, or `conceptNames` matched among the module's documents) and what the
@@ -338,6 +348,27 @@ teacher with one click.
   of the material they were about, with how many the material did not cover.
 - Students are told in the module that their teacher can see their questions.
 
+## The Tasks module
+
+A teacher sets an assignment; students hand in a written answer and the teacher grades it.
+
+- **Setting a task** (teachers only): an optional brief ("Write five everyday examples of
+  osmosis"), what to grade on, a due date, and whether students get an AI first look. From
+  the selected material the AI drafts the instructions, a checklist of what to hand in, and a
+  rubric whose points add up to 100.
+- **Students** write in a box that saves a draft as they type, and can hand in up to 5 times
+  until it is graded. With the first look on, each hand-in gets AI feedback (strengths, what
+  to improve), labelled as a hint, not a grade; if the AI call fails, the hand-in still goes
+  through. After the due day ends (local midnight) a hand-in is marked late, not refused.
+- **Teachers** see every hand-in with the student's name, the AI's suggested score and its
+  feedback, and grade out of 100 with their own feedback. A graded answer is final.
+- Hand-ins and grades live in `TaskSubmission`, written only by the server through
+  `ctx.tasks` (`lib/tasks`), never in the progress the browser saves, so a student cannot
+  grade themselves.
+- A grade becomes a `task_graded` learning event for the student, dated when they handed in
+  (so a teacher grading on Sunday gives nobody a streak day): gamification and the Moodle
+  gradebook pick it up with no task-specific code. 90% or more pays like a mastered quiz.
+
 ## Gamification
 
 A service, not a learning module (`lib/gamification/`): XP, levels, daily streaks,
@@ -365,7 +396,8 @@ achievements and a per-course leaderboard, all driven by learning events.
   one: *First steps*, flashcards (*Deck master*, *Card sharp*, *Deck collector*),
   quiz (*Quiz ace*, *Quiz champion*, *Quiz marathon*), ask (*Curious mind*,
   *Deep thinker*), explainer (*Bookworm*, *Page turner*), summary (*Big picture*,
-  *Revision ready*), weak spots (*Weak spot hunter*), streaks (*On a roll*,
+  *Revision ready*), tasks (*Assignment done*, *Hard worker*, *Top marks* — 90% or
+  more from the teacher), weak spots (*Weak spot hunter*), streaks (*On a roll*,
   *Week warrior*, *Unstoppable*) and levels (*Rising star*, *Shooting star*).
   They are rule objects in `lib/gamification/achievements.ts` — a goal and how far
   the learner is, checked against the XP ledger — so adding one needs no migration.
@@ -438,7 +470,7 @@ handed to Auth.js, which starts a normal session.
 
 ### Grades
 
-When a student submits a quiz the score is queued, then sent in the background. Each score is
+When a student submits a quiz, or a teacher grades a task, the score is queued, then sent in the background. Each score is
 first written to an outbox table, so a crash or an outage leaves a pending or failed row to retry
 rather than a grade silently lost. Failures are retried with backoff (3 tries); the rest are
 listed under *Grades sent to Moodle* with the reason and a **Retry** button. The score carries the

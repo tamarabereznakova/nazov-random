@@ -92,6 +92,11 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
 - **Generation:** optional AI help to draft instructions and a rubric from a document; submission feedback by the teacher or an AI first pass.
 - **Renderer:** instructions, submission box, grade and feedback view. Teacher view lists submissions.
 - **Later:** grade passback to Moodle.
+- **Status: implemented** (`code/modules/tasks/`, `code/lib/tasks/`). Deviations from the outline:
+  - Config is `{ brief?, criteria?, dueDate?, aiFeedback }`; the title is the module's own. The AI always drafts the instructions, deliverables and a rubric that adds up to 100, guided by the brief. No `targetGroupId` (there are no groups) and no attachments (answers are text).
+  - Hand-ins and grades live in a `TaskSubmission` table written only through `ctx.tasks`, not in progress: progress is client-written, so a grade there could be forged. Progress keeps only the draft.
+  - An AI first look (feedback plus a suggested score for the teacher) on every hand-in, up to 5 hand-ins until graded. Late hand-ins are marked, not refused.
+  - Only teachers can create one (`forTeachers`). Grade passback to Moodle works already: a grade is a `task_graded` learning event, which the Moodle consumer sends.
 
 ### 2.8 `gamification` (service module)
 
