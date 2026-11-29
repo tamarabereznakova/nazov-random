@@ -155,6 +155,7 @@ export default async function ModulePage({
           key={content.id}
           moduleInstanceId={instance.id}
           moduleType={instance.moduleType}
+          generation={content.generation}
           // only what the browser may see — the quiz keeps its answer key on
           // the server until the learner submits
           payload={

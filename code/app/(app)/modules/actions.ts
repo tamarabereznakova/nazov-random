@@ -12,6 +12,7 @@ import { visibilityForCreator } from "@/lib/modules/policy";
 import { getModule, hasModule } from "@/lib/modules/registry";
 import {
   ModuleBusyError,
+  StaleContentError,
   generateModuleContent,
   runModuleAction,
   saveProgress,
@@ -155,11 +156,17 @@ export interface SaveProgressResult {
    * quiz reveals its answer key once submitted). Replaces the shown payload.
    */
   payload?: unknown;
+  /**
+   * The module was regenerated while the page was open. Nothing was saved:
+   * the page needs a reload to show the new version.
+   */
+  stale?: true;
 }
 
 /**
  * The one progress endpoint every module shares. The state is opaque here and
- * validated by the module's progressSchema inside saveProgress.
+ * validated by the module's progressSchema inside saveProgress; `generation`
+ * is the version of the content the page shows.
  *
  * Gated on canRecordProgress, not on being able to view: a teacher browsing a
  * student's private module has read-only access, and the client-side readOnly
@@ -167,27 +174,35 @@ export interface SaveProgressResult {
  */
 export async function saveProgressAction(
   moduleInstanceId: string,
+  generation: number,
   state: unknown,
 ): Promise<SaveProgressResult> {
   const { user, instance, canTeach, canRecordProgress } =
     await loadModuleForViewer(moduleInstanceId);
   if (!canRecordProgress) throw new ForbiddenError("Module not found");
 
-  const saved = await saveProgress({
-    moduleInstanceId,
-    courseId: instance.courseId,
-    userId: user.id,
-    moduleType: instance.moduleType,
-    state,
-  });
+  let saved;
+  try {
+    saved = await saveProgress({
+      moduleInstanceId,
+      courseId: instance.courseId,
+      userId: user.id,
+      moduleType: instance.moduleType,
+      generation,
+      state,
+    });
+  } catch (err) {
+    // returned, not thrown: production builds hide a thrown error's message
+    if (err instanceof StaleContentError) return { stale: true };
+    throw err;
+  }
 
   const learningModule = getModule(instance.moduleType);
   return {
     rewards: hasRewards(saved.rewards) ? saved.rewards : undefined,
-    payload:
-      learningModule.clientPayload && saved.payload !== null
-        ? learningModule.clientPayload(saved.payload, saved.state, { canTeach })
-        : undefined,
+    payload: learningModule.clientPayload
+      ? learningModule.clientPayload(saved.payload, saved.state, { canTeach })
+      : undefined,
   };
 }
 

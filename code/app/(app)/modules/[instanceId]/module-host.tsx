@@ -17,6 +17,7 @@ import { RewardToast } from "./reward-toast";
 export function ModuleHost({
   moduleInstanceId,
   moduleType,
+  generation,
   payload: initialPayload,
   initialProgress,
   initialData,
@@ -25,6 +26,8 @@ export function ModuleHost({
 }: {
   moduleInstanceId: string;
   moduleType: string;
+  /** Version of the content shown; saves name it, so they can never land on a newer one. */
+  generation: number;
   payload: unknown;
   initialProgress: unknown;
   /** From the module's loadInitialData, read on the server. */
@@ -54,7 +57,13 @@ export function ModuleHost({
     startTransition(async () => {
       setProgress(next);
       try {
-        const result = await saveProgressAction(moduleInstanceId, next);
+        const result = await saveProgressAction(moduleInstanceId, generation, next);
+        if (result.stale) {
+          setError(
+            "This module was regenerated since you opened it, so this was not saved. Reload the page to get the new version.",
+          );
+          return;
+        }
         if (result.payload !== undefined) setPayload(result.payload);
         if (result.rewards) addRewards(result.rewards);
         setError(null);

@@ -31,6 +31,18 @@ export class ModuleBusyError extends Error {
   }
 }
 
+/**
+ * Progress made on a version of the content that has since been replaced: the
+ * page was open while the module was regenerated. Saving it would apply
+ * answers to questions (or card numbers to cards) it was never made for.
+ */
+export class StaleContentError extends Error {
+  constructor() {
+    super("This module was regenerated. Reload the page to get the new version.");
+    this.name = "StaleContentError";
+  }
+}
+
 export async function generateModuleContent(moduleInstanceId: string) {
   const instance = await prisma.moduleInstance.findUniqueOrThrow({
     where: { id: moduleInstanceId },
@@ -87,16 +99,23 @@ export async function generateModuleContent(moduleInstanceId: string) {
       select: { generation: true },
     });
 
-    // new generation rather than an overwrite: regenerating never destroys
-    // content a student may be mid-way through
-    const content = await prisma.moduleContent.create({
-      data: {
-        moduleInstanceId: instance.id,
-        generation: (last?.generation ?? 0) + 1,
-        payload: payload as object,
-        model: aiSettings.mocked ? "mock" : aiSettings.chatModel,
-      },
-    });
+    // A new generation rather than an overwrite, so earlier content is kept.
+    // Progress is not: it describes the old version (answers to other
+    // questions, numbers of other cards), and applied to the new one it would
+    // show a quiz nobody took as already submitted. So everyone starts the new
+    // version afresh — in the same transaction, so no one sees the new content
+    // with old progress. XP and mastery already earned live elsewhere and stay.
+    const [content] = await prisma.$transaction([
+      prisma.moduleContent.create({
+        data: {
+          moduleInstanceId: instance.id,
+          generation: (last?.generation ?? 0) + 1,
+          payload: payload as object,
+          model: aiSettings.mocked ? "mock" : aiSettings.chatModel,
+        },
+      }),
+      prisma.moduleProgress.deleteMany({ where: { moduleInstanceId: instance.id } }),
+    ]);
 
     await prisma.moduleInstance.update({
       where: { id: instance.id },
@@ -134,6 +153,10 @@ export async function getProgress(moduleInstanceId: string, userId: string) {
  * Validates against the module's own progressSchema, persists, then publishes
  * the learning events the change implies (see LearningModule.events).
  *
+ * Progress is only ever saved for the latest content: `generation` is the
+ * version the learner was looking at, and a save for any other one throws
+ * StaleContentError (regenerating restarts progress, see generateModuleContent).
+ *
  * Returns the full payload too, so the caller can work out what the browser
  * may now see (LearningModule.clientPayload) without loading it twice.
  */
@@ -142,32 +165,34 @@ export async function saveProgress(opts: {
   courseId: string;
   userId: string;
   moduleType: string;
+  /** ModuleContent.generation of the content the progress was made on. */
+  generation: number;
   state: unknown;
 }): Promise<{
   progress: ModuleProgress;
   /** The validated state that was saved. */
   state: unknown;
   rewards: Rewards;
-  /** Full latest payload, or null when nothing was generated yet. */
+  /** Full payload of the content the progress belongs to. */
   payload: unknown;
 }> {
   const learningModule = getModule(opts.moduleType);
-  const parsed = learningModule.progressSchema.parse(opts.state);
   const where = {
     moduleInstanceId_userId: { moduleInstanceId: opts.moduleInstanceId, userId: opts.userId },
   };
 
+  // The generation is checked before the state is parsed: a stale save is
+  // stale whatever it contains, and answering "regenerated, reload" is more
+  // useful than a schema error for a page that is out of date anyway.
   const [content, existing] = await Promise.all([
     getLatestContent(opts.moduleInstanceId),
     prisma.moduleProgress.findUnique({ where, select: { state: true } }),
   ]);
+  if (!content || content.generation !== opts.generation) throw new StaleContentError();
 
-  let score: number | null = null;
-  let payload: unknown = null;
-  if (content) {
-    payload = learningModule.payloadSchema.parse(content.payload);
-    score = learningModule.summarizeProgress(parsed, payload).percent;
-  }
+  const parsed = learningModule.progressSchema.parse(opts.state);
+  const payload: unknown = learningModule.payloadSchema.parse(content.payload);
+  const score = learningModule.summarizeProgress(parsed, payload).percent;
 
   const progress = await prisma.moduleProgress.upsert({
     where,
@@ -181,7 +206,7 @@ export async function saveProgress(opts: {
   });
 
   let rewards: Rewards = NO_REWARDS;
-  if (learningModule.events && payload !== null) {
+  if (learningModule.events) {
     const previous = existing
       ? learningModule.progressSchema.safeParse(existing.state)
       : null;

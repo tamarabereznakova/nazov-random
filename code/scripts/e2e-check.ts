@@ -6,7 +6,9 @@
  *
  * Requires `npm run db:seed` first. Exercises: ingest, idempotent re-ingest,
  * embeddings, vector search, module generation for every registered module,
- * regeneration versioning, progress validation, study-material privacy
+ * regeneration versioning, progress validation (including the generation lock
+ * that stops stale pages writing into replaced content, and the reset that
+ * regeneration gives every learner), study-material privacy
  * (the list filter, cross-course document rejection, the generation lock),
  * modules surviving a re-process, the Ask module end to end (answer, sources,
  * escalation, teacher reply, access rules) and gamification (XP once only, no
@@ -20,6 +22,7 @@ import { runIngest } from "@/lib/ingest/pipeline";
 import { filterCourseDocumentIds, searchChunks } from "@/lib/knowledge";
 import {
   ModuleBusyError,
+  StaleContentError,
   generateModuleContent,
   loadModuleInitialData,
   runModuleAction,
@@ -138,6 +141,7 @@ async function main() {
       courseId: file.courseId,
       userId: student.id,
       moduleType,
+      generation: second.generation,
       state: progressState,
     });
     const saved = await prisma.moduleProgress.findUniqueOrThrow({
@@ -147,6 +151,22 @@ async function main() {
     });
     console.log(`   ${moduleType}: progress saved, score=${saved.score}`);
 
+    // a page left open on the replaced content must not write into the new one
+    try {
+      await saveProgress({
+        moduleInstanceId: instance.id,
+        courseId: file.courseId,
+        userId: student.id,
+        moduleType,
+        generation: content.generation,
+        state: progressState,
+      });
+      console.log(`   ${moduleType}: !! progress for replaced content was accepted`);
+    } catch (err) {
+      if (!(err instanceof StaleContentError)) throw err;
+      console.log(`   ${moduleType}: progress for replaced content rejected ✓`);
+    }
+
     // invalid progress must be rejected by the module's own schema
     try {
       await saveProgress({
@@ -154,12 +174,24 @@ async function main() {
         courseId: file.courseId,
         userId: student.id,
         moduleType,
+        generation: second.generation,
         state: { nonsense: true, known: "not-an-array" },
       });
       console.log(`   ${moduleType}: !! invalid progress was accepted`);
     } catch {
       console.log(`   ${moduleType}: invalid progress rejected ✓`);
     }
+
+    // regenerating starts everyone on the new version afresh: old answers
+    // would otherwise show a quiz nobody took as already submitted
+    const third = await generateModuleContent(instance.id);
+    const leftover = await prisma.moduleProgress.count({
+      where: { moduleInstanceId: instance.id },
+    });
+    check(
+      `${moduleType}: regenerating clears the progress made on the old version`,
+      third.generation === second.generation + 1 && leftover === 0,
+    );
 
     await prisma.moduleInstance.delete({ where: { id: instance.id } });
   }
@@ -417,10 +449,18 @@ async function main() {
   );
 
   console.log("— gamification");
-  const { instance: deck } = await sharedModule("flashcards", "E2E XP deck");
+  const { instance: deck, content: deckContent } = await sharedModule("flashcards", "E2E XP deck");
+  const deckGeneration = deckContent.generation;
   extra.push(deck.id);
   const review = (userId: string, state: object) =>
-    saveProgress({ moduleInstanceId: deck.id, courseId: file.courseId, userId, moduleType: "flashcards", state });
+    saveProgress({
+      moduleInstanceId: deck.id,
+      courseId: file.courseId,
+      userId,
+      moduleType: "flashcards",
+      generation: deckGeneration,
+      state,
+    });
 
   check("reviewing a card earns XP", (await review(learner.id, { lastIndex: 0, known: [0], unknown: [] })).rewards.xp === 1);
   check(
@@ -444,6 +484,7 @@ async function main() {
     courseId: file.courseId,
     userId: learner.id,
     moduleType: "quiz",
+    generation: quizContent.generation,
     state: {
       answers: Object.fromEntries(quizPayload.questions.map((q, i) => [String(i), q.correctIndex])),
       submitted: true,
