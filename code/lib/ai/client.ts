@@ -200,16 +200,21 @@ export const ai = {
     mock?: MockHint;
     /**
      * Ask the configured provider anyway when mock mode is on only because
-     * of MOCK_AI in the environment (never when an admin switched it on), and fall back to the fixture only if no
-     * provider is usable or the call fails. A real answer beats a placeholder.
+     * of MOCK_AI in the environment (never when an admin switched it on), and
+     * fall back to the fixture if that call fails. A real answer beats a
+     * placeholder. Without mock mode this changes nothing.
      */
     preferReal?: boolean;
   }): Promise<z.output<T>> {
     const settings = await getAiSettings();
-    const callProvider =
-      opts.preferReal === true && opts.mock !== undefined && canBypassMock(settings);
+    // mock mode, but this call wants the real provider and may have it
+    const bypassMock =
+      settings.mocked &&
+      opts.preferReal === true &&
+      opts.mock !== undefined &&
+      canBypassMock(settings);
 
-    if (settings.mocked && !callProvider) {
+    if (settings.mocked && !bypassMock) {
       if (!opts.mock) {
         throw new AiError(
           `structured("${opts.schemaName}") called in mock mode without a mock fixture`,
@@ -221,9 +226,10 @@ export const ai = {
     try {
       return await callStructured(opts, settings);
     } catch (err) {
-      // Only a preferReal call gets here from mock mode; with a fixture it can
-      // still show something instead of failing the whole generation.
-      if (callProvider && opts.mock) {
+      // Only a call that bypassed mock mode may fall back to its fixture. In
+      // real mode a failure must surface: placeholder text saved as if it were
+      // real content is worse than a failed generation the teacher can retry.
+      if (bypassMock && opts.mock) {
         console.error(
           `[ai] structured("${opts.schemaName}") failed, using the mock fixture`,
           err,
