@@ -6,6 +6,7 @@ import { FlashcardsRenderer } from "@/modules/flashcards/Renderer";
 import { ExplainerRenderer } from "@/modules/explainer/Renderer";
 import { QuizRenderer } from "@/modules/quiz/Renderer";
 import { WeakspotsRenderer } from "@/modules/weakspots/Renderer";
+import { SummaryRenderer } from "@/modules/summary/Renderer";
 
 /**
  * Client-side half of the registry.
@@ -23,6 +24,8 @@ const RENDERERS: Record<string, ComponentType<any>> = {
   ask: AskRenderer,
   explainer: ExplainerRenderer,
   weakspots: WeakspotsRenderer,
+  summary: SummaryRenderer,
+};
 };
 
 export interface ModuleRendererProps {

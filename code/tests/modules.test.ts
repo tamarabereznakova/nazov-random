@@ -4,6 +4,7 @@ import { explainerModule } from "@/modules/explainer/module";
 import { weakspotsModule } from "@/modules/weakspots/module";
 import { flashcardsModule } from "@/modules/flashcards/module";
 import { quizModule } from "@/modules/quiz/module";
+import { summaryModule } from "@/modules/summary/module";
 import type { LearningModule } from "@/lib/modules/types";
 
 // Registry is not imported here: it pulls in the Prisma client and the OpenAI
@@ -17,6 +18,7 @@ const MODULES: LearningModule<any, any, any>[] = [
   askModule,
   explainerModule,
   weakspotsModule,
+  summaryModule,
 ];
 
 /** Modules that keep progress in the browser (Ask keeps it on the server). */
@@ -126,6 +128,39 @@ describe("quiz", () => {
         questions: [{ question: "q", options: ["only"], correctIndex: 0 }],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("summary", () => {
+  it("rejects an empty key-points list", () => {
+    expect(
+      summaryModule.payloadSchema.safeParse({ title: "t", keyPoints: [] }).success,
+    ).toBe(false);
+  });
+
+  it("marks a summary read once it has been viewed", () => {
+    expect(summaryModule.summarizeProgress({ viewed: false })).toEqual({
+      label: "Not read yet",
+      percent: 0,
+    });
+    expect(summaryModule.summarizeProgress({ viewed: true })).toEqual({
+      label: "Read",
+      percent: 100,
+    });
+  });
+
+  it("accepts a bullets-only payload with no outline or glossary", () => {
+    const parsed = summaryModule.payloadSchema.safeParse({
+      title: "Photosynthesis",
+      keyPoints: ["Light is captured in chloroplasts."],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejects progress with unknown keys", () => {
+    expect(summaryModule.progressSchema.safeParse({ viewed: true, extra: 1 }).success).toBe(
+      false,
+    );
   });
 });
 

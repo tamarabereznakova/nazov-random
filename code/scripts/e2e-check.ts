@@ -99,7 +99,7 @@ async function main() {
     where: { email: "student@example.com" },
   });
 
-  for (const moduleType of ["flashcards", "quiz"]) {
+  for (const moduleType of ["flashcards", "quiz", "summary"]) {
     const learningModule = getModule(moduleType);
     const instance = await prisma.moduleInstance.create({
       data: {
@@ -118,7 +118,9 @@ async function main() {
     const items =
       "cards" in (payload as object)
         ? (payload as { cards: unknown[] }).cards.length
-        : (payload as { questions: unknown[] }).questions.length;
+        : "questions" in (payload as object)
+          ? (payload as { questions: unknown[] }).questions.length
+          : (payload as { keyPoints: unknown[] }).keyPoints.length;
     console.log(`   ${moduleType}: generation ${content.generation}, ${items} items`);
 
     // regenerate — must not destroy the previous generation
@@ -134,7 +136,9 @@ async function main() {
     const progressState =
       moduleType === "flashcards"
         ? { lastIndex: 2, known: [0, 1], unknown: [2] }
-        : { answers: { "0": 0, "1": 1 }, submitted: true };
+        : moduleType === "quiz"
+          ? { answers: { "0": 0, "1": 1 }, submitted: true }
+          : { viewed: true };
 
     await saveProgress({
       moduleInstanceId: instance.id,
