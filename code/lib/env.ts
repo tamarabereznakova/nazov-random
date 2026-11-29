@@ -9,6 +9,10 @@ const schema = z.object({
   AUTH_SECRET: z.string().min(1),
 
   OPENAI_API_KEY: z.string().default(""),
+  // OpenAI-compatible provider endpoint. Empty means the SDK default
+  // (https://api.openai.com/v1). BASE_URL is accepted as an alias.
+  OPENAI_BASE_URL: z.string().default(""),
+  BASE_URL: z.string().default(""),
   OPENAI_CHAT_MODEL: z.string().default("gpt-4o-mini"),
   OPENAI_EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
   MOCK_AI: z

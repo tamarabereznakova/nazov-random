@@ -80,6 +80,9 @@ export async function generateSummary(
       title: "[MOCK_AI] Summary",
       ...MOCK,
     }),
+    // A real, grounded summary is the whole point of this module: when a
+    // provider is configured, use it even if global mock mode is on.
+    preferReal: true,
   });
 
   return summaryPayloadSchema.parse({

@@ -139,7 +139,14 @@ describe("summary", () => {
   });
 
   it("marks a summary read once it has been viewed", () => {
-    const payload = summaryModule.payloadSchema.parse({ title: "t", keyPoints: ["k"] });
+    // the contract's second argument is the payload; summary ignores it
+    const payload = {
+      title: "Photosynthesis",
+      keyPoints: ["Light is captured in chloroplasts."],
+      outline: [],
+      glossary: [],
+      sourceChunkIds: [],
+    };
     expect(summaryModule.summarizeProgress({ viewed: false }, payload)).toEqual({
       label: "Not read yet",
       percent: 0,
