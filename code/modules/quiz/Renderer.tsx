@@ -97,7 +97,7 @@ export function QuizRenderer({
           <button
             onClick={() => onProgress({ ...progress, submitted: true })}
             disabled={readOnly || answered < questions.length}
-            className="rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-neutral-900"
+            className="rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-neutral-900"
           >
             {answered < questions.length
               ? `Answer all ${questions.length} questions`

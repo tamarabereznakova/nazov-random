@@ -62,7 +62,7 @@ export function SourceFilesPanel({
               name="files"
               multiple
               accept={SUPPORTED_EXTENSIONS.join(",")}
-              className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-neutral-900 file:px-3 file:py-2 file:text-sm file:font-medium file:text-white dark:file:bg-white dark:file:text-neutral-900"
+              className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-600 file:px-3 file:py-2 file:text-sm file:font-medium file:text-white dark:file:bg-white dark:file:text-neutral-900"
             />
             <p className="text-xs text-neutral-500">
               {SUPPORTED_EXTENSIONS.join(", ")} · up to 20 MB each

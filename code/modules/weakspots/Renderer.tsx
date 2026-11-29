@@ -100,7 +100,7 @@ export function WeakspotsRenderer({
       <button
         onClick={() => setPractising(true)}
         disabled={readOnly}
-        className="inline-flex items-center gap-2 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-neutral-900"
+        className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-neutral-900"
       >
         Practice this
       </button>

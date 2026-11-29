@@ -1,13 +1,81 @@
 @import "tailwindcss";
 
+/*
+ * Help study design system.
+ *
+ * Light only: the brand is light blue on white. `dark:` styles still in the
+ * code apply only under a `.dark` class, which nothing sets.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* fonts come from next/font in app/layout.tsx */
+  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fredoka), var(--font-nunito), ui-sans-serif, sans-serif;
+  --font-hand: var(--font-caveat), cursive;
+
+  /* brand blues */
+  --color-brand-50: #f5fafe;
+  --color-brand-100: #e8f4fd;
+  --color-brand-200: #bfe1f8;
+  --color-brand-300: #7cc4f2;
+  --color-brand-400: #3f9fdf;
+  --color-brand-500: #1a84cc;
+  --color-brand-600: #0b6fb8;
+  --color-brand-700: #095b97;
+  --color-brand-800: #0a4977;
+  --color-brand-900: #0f2a44;
+
+  /* named roles from the brand sheet */
+  --color-ink: #0f2a44;
+  --color-muted: #5b6b7c;
+  --color-reward: #ff9f6b;
+  --color-reward-50: #fff3ec;
+  --color-reward-100: #ffe4d3;
+  --color-reward-700: #c2541b;
+  --color-hint: #ffc94d;
+
+  /*
+   * Neutral, re-tinted towards ink: every existing grey in the app (text,
+   * borders, surfaces) picks up the brand without touching each component.
+   * 500 is "muted", 900 is "ink".
+   */
+  --color-neutral-50: #f5fafe;
+  --color-neutral-100: #eef4fa;
+  --color-neutral-200: #dde8f2;
+  --color-neutral-300: #c5d4e2;
+  --color-neutral-400: #8d9eb0;
+  --color-neutral-500: #5b6b7c;
+  --color-neutral-600: #4b5c6e;
+  --color-neutral-700: #3a4d61;
+  --color-neutral-800: #243b54;
+  --color-neutral-900: #0f2a44;
+  --color-neutral-950: #0a1e31;
+
+  /* blue is the brand blue, so blue accents (the Ask module) match it */
+  --color-blue-50: #f5fafe;
+  --color-blue-100: #e8f4fd;
+  --color-blue-200: #bfe1f8;
+  --color-blue-300: #7cc4f2;
+  --color-blue-400: #3f9fdf;
+  --color-blue-500: #1a84cc;
+  --color-blue-600: #0b6fb8;
+  --color-blue-700: #095b97;
+  --color-blue-800: #0a4977;
+  --color-blue-900: #0f2a44;
+  --color-blue-950: #0a1e31;
 }
 
 html {
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
 body {
-  @apply bg-neutral-50 text-neutral-900 antialiased dark:bg-neutral-950 dark:text-neutral-100;
+  @apply bg-brand-50 font-sans text-ink antialiased;
+}
+
+h1,
+h2,
+h3 {
+  @apply font-display;
 }

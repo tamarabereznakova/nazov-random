@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { Star, Trophy, Zap } from "lucide-react";
 import type { Rewards } from "@/lib/events/types";
+import { Mascot } from "@/components/brand";
 
 /** How long a reward stays up after the last one arrived. */
 const SHOW_MS = 4500;
@@ -31,10 +32,12 @@ export function RewardToast({
     <div
       role="status"
       aria-live="polite"
-      className="fixed right-4 bottom-4 z-50 w-72 space-y-2 rounded-xl border border-amber-300 bg-white p-4 text-sm shadow-lg dark:border-amber-700/70 dark:bg-neutral-900"
+      className="fixed right-4 bottom-4 z-50 flex w-80 gap-3 rounded-3xl border border-reward-100 bg-white p-4 text-sm shadow-lg"
     >
+      <Mascot mood="happy" className="h-14 w-14" />
+      <div className="min-w-0 flex-1 space-y-2">
       {rewards.xp > 0 && (
-        <p className="flex items-center gap-2 text-base font-semibold text-amber-700 dark:text-amber-300">
+        <p className="flex items-center gap-2 font-display text-lg font-semibold text-reward-700">
           <Zap className="h-5 w-5" /> +{rewards.xp} XP
         </p>
       )}
@@ -52,6 +55,7 @@ export function RewardToast({
           </span>
         </p>
       ))}
+      </div>
     </div>
   );
 }

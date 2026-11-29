@@ -146,7 +146,7 @@ function PeriodTab({
       className={cn(
         "rounded-full px-4 py-1.5 text-sm font-medium transition",
         active
-          ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
+          ? "bg-brand-600 text-white dark:bg-white dark:text-neutral-900"
           : "border border-neutral-300 text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800",
       )}
     >

@@ -10,6 +10,7 @@ import {
   UserRound,
 } from "lucide-react";
 import type { z } from "zod";
+import { Mascot } from "@/components/brand";
 import type { RendererProps } from "@/lib/modules/types";
 import type { ThreadItem } from "@/lib/questions/types";
 import {
@@ -259,7 +260,9 @@ function Exchange({
     <li className="space-y-3">
       <QuestionBubble text={item.text} />
 
-      <div className="rounded-2xl rounded-bl-md border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+      <div className="flex items-start gap-3">
+        <Mascot mood={item.answerable ? "idea" : "curious"} className="mt-1 hidden h-12 w-12 sm:block" />
+        <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md bg-brand-100 p-4">
         <AnswerText text={item.aiAnswer} sourcesId={sourcesId} />
 
         {item.citations.length > 0 && (
@@ -327,6 +330,7 @@ function Exchange({
               : "Sent to your teacher — their answer will appear here."}
           </p>
         )}
+        </div>
       </div>
 
       {item.status === "TEACHER_ANSWERED" && item.teacherAnswer && (
