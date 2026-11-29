@@ -7,7 +7,8 @@ export const MAX_QUESTIONS_PER_DAY = 25;
 
 export const askConfigSchema = z.object({
   allowEscalation: z.boolean().default(true),
-  answerStyle: z.enum(["short", "detailed"]).default("short"),
+  /** "socratic": the tutor guides with hints and never gives the answer. */
+  answerStyle: z.enum(["short", "detailed", "socratic"]).default("short"),
 });
 
 export const askPayloadSchema = z.object({
@@ -17,6 +18,8 @@ export const askPayloadSchema = z.object({
   starterQuestions: z.array(z.string().min(1)).max(6),
   /** Copied from the config at generation: the Renderer only sees the payload. */
   allowEscalation: z.boolean(),
+  /** Socratic tutoring: hints instead of answers. Older payloads lack it. */
+  socratic: z.boolean().default(false),
 });
 
 /**
@@ -37,6 +40,8 @@ export const askInputSchema = z.object({
 });
 
 export const escalateInputSchema = z.object({ questionId: z.string().min(1) });
+/** "Give me the next hint" on one of the learner's own tutored questions. */
+export const nextHintInputSchema = z.object({ questionId: z.string().min(1) });
 
 export const threadResultSchema = z.object({ items: z.array(threadItemSchema) });
 export const itemResultSchema = z.object({ item: threadItemSchema });

@@ -6,7 +6,7 @@ import { ForbiddenError, requireCourseAccess } from "@/lib/auth/guards";
 import { getCourseDocuments } from "@/lib/knowledge";
 import { getCourseGamification } from "@/lib/gamification/service";
 import { countWaitingQuestions } from "@/lib/questions";
-import { MessageCircleQuestion, Trophy } from "lucide-react";
+import { MessageCircleQuestion, TrendingDown, Trophy } from "lucide-react";
 import { getModule, listModules } from "@/lib/modules/registry";
 import { visibleModulesWhere } from "@/lib/modules/policy";
 import {
@@ -124,6 +124,11 @@ export default async function CoursePage({
               </ButtonLink>
             )}
             {canTeach && (
+              <ButtonLink variant="secondary" href={`/courses/${courseId}/insights`}>
+                <TrendingDown className="h-4 w-4" /> Where the class gets stuck
+              </ButtonLink>
+            )}
+            {canTeach && (
               <ButtonLink variant="secondary" href={`/courses/${courseId}/settings`}>
                 Settings
               </ButtonLink>
@@ -208,7 +213,7 @@ export default async function CoursePage({
           {/* knowledge base */}
           <section>
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-medium">Knowledge base</h2>
+              <h2 className="text-lg font-medium">{canTeach ? "Knowledge base" : "Course material"}</h2>
               {documents.length > 0 && (
                 <Link
                   href={`/courses/${courseId}/knowledge`}
@@ -237,10 +242,16 @@ export default async function CoursePage({
                         <p className="mt-1 line-clamp-2 text-sm text-neutral-500">
                           {doc.summary}
                         </p>
-                        <p className="mt-2 text-xs text-neutral-500">
-                          {doc._count.chunks} chunks · {doc._count.concepts} concepts ·
-                          from {doc.sourceFile.originalName} · model {doc.model}
-                        </p>
+                        {canTeach ? (
+                          <p className="mt-2 text-xs text-neutral-500">
+                            {doc._count.chunks} chunks · {doc._count.concepts} concepts ·
+                            from {doc.sourceFile.originalName} · model {doc.model}
+                          </p>
+                        ) : (
+                          <p className="mt-2 text-xs text-neutral-600">
+                            {doc._count.concepts} concepts to learn
+                          </p>
+                        )}
                       </div>
                       <Link
                         href={`/courses/${courseId}/knowledge/${doc.id}`}

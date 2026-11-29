@@ -50,6 +50,8 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/lib ./lib
+# the seed builds demo modules from the modules' own schemas
+COPY --from=builder /app/modules ./modules
 
 # With no arguments the entrypoint runs `prisma migrate deploy` (applies
 # pending migrations and exits); with arguments it runs `npx prisma <args>`,

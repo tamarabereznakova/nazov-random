@@ -4,6 +4,7 @@ import type { ChunkHit } from "@/lib/knowledge";
 import type { LearningEventDraft } from "@/lib/events/types";
 import type { QuestionInbox } from "@/lib/questions/types";
 import type { TaskSubmissions } from "@/lib/tasks/types";
+import type { CodeRuns } from "@/lib/code/types";
 
 /** The AI connector as a module sees it. */
 export interface ModuleAi {
@@ -92,6 +93,8 @@ export interface ActionContext<TConfig = unknown, TPayload = unknown> {
    * teachers everyone's, with grading. Scoped to this module.
    */
   tasks: TaskSubmissions;
+  /** A coding module's test runs: the learner's own, scoped to this module. */
+  code: CodeRuns;
   /**
    * Reports something the learner did ("question_asked"). What it is worth —
    * XP, a streak day — is for the consumers to decide. "write" actions only.

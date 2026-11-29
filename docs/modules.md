@@ -13,6 +13,7 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
 | `ask` | Follow-up questions answered from the materials, with "ask the teacher" | doplnkové otázky | Later | Peťew |
 | `weakspots` | Targeted practice on the topics a student keeps getting wrong | weak spots | Later | Val |
 | `tasks` | Teacher-defined specific assignments with submissions | špecifické úlohy | Later | . |
+| `coding` | One programming exercise with automated tests and Socratic hints on failing tests *(implemented, `code/modules/coding/`)* | autotestery | Before the demo | . |
 | `gamification` | XP, levels, daily streaks, achievements and leaderboard, driven by events from the other modules | leaderboard, daily streak, achievementy, levely | After flashcards and quiz | . |
 | `moodle` | Moodle login (LTI 1.3), role and course mapping, grade passback to the Moodle gradebook | moodle login, hodnotenie | Later (optional for the hackathon) | Maťu |
 

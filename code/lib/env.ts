@@ -39,6 +39,10 @@ const schema = z.object({
   // request's own origin when empty. Compose passes "" when it is unset.
   AUTH_URL: z.string().default(""),
 
+  // Piston-compatible code runner for the coding module. Empty = no runner,
+  // and "Run tests" says so instead of failing.
+  CODE_RUNNER_URL: z.string().default(""),
+
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   STORAGE_LOCAL_DIR: z.string().default("./storage"),
 

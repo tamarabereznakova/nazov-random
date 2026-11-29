@@ -5,6 +5,7 @@ import {
   ArrowUp,
   BookOpen,
   Hand,
+  Lightbulb,
   Loader2,
   MessageCircleQuestion,
   UserRound,
@@ -59,6 +60,7 @@ export function AskRenderer({
   /** the question currently being answered, shown while we wait */
   const [pending, setPending] = useState<string | null>(null);
   const [escalatingId, setEscalatingId] = useState<string | null>(null);
+  const [hintingId, setHintingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function ask(question: string) {
@@ -92,6 +94,28 @@ export function AskRenderer({
     }
   }
 
+  async function askForNextHint(questionId: string) {
+    if (pending || readOnly) return;
+    setError(null);
+    setHintingId(questionId);
+    setPending("Give me the next hint, please.");
+    try {
+      const { item } = parseOrThrow(itemResultSchema, await call("nextHint", { questionId }));
+      setItems((current) => [...current, item]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setHintingId(null);
+      setPending(null);
+    }
+  }
+
+  /** The newest tutored item for each concept: only it offers the next hint. */
+  const latestForConcept = new Map<string, string>();
+  for (const item of items) {
+    if (item.concept && item.hintLevel) latestForConcept.set(item.concept, item.id);
+  }
+
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     void ask(draft);
@@ -114,6 +138,13 @@ export function AskRenderer({
           <MessageCircleQuestion className="mt-0.5 h-5 w-5 shrink-0" />
           {payload.intro}
         </p>
+        {payload.socratic && (
+          <p className="mt-2 flex items-start gap-2 text-sm font-semibold text-brand-700">
+            <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-hint" />
+            This tutor won&apos;t give you the answer — it helps you find it, one hint at a
+            time. Each hint goes a little further, up to three.
+          </p>
+        )}
         {isTeacher ? (
           <p className="mt-2 text-sm text-blue-900 dark:text-blue-200">
             You&apos;re seeing this as a teacher. Try questions here the way your students
@@ -175,6 +206,14 @@ export function AskRenderer({
               teacherView={isTeacher}
               escalating={escalatingId === item.id}
               onEscalate={() => void escalate(item.id)}
+              canHint={
+                !readOnly &&
+                pending === null &&
+                item.concept !== null &&
+                latestForConcept.get(item.concept) === item.id
+              }
+              hinting={hintingId === item.id}
+              onNextHint={() => void askForNextHint(item.id)}
             />
           ))}
         </ol>
@@ -246,6 +285,9 @@ function Exchange({
   teacherView,
   escalating,
   onEscalate,
+  canHint,
+  hinting,
+  onNextHint,
 }: {
   item: ThreadItem;
   canEscalate: boolean;
@@ -253,6 +295,10 @@ function Exchange({
   teacherView: boolean;
   escalating: boolean;
   onEscalate(): void;
+  /** This is the newest hint on its concept, so it can go one rung further. */
+  canHint: boolean;
+  hinting: boolean;
+  onNextHint(): void;
 }) {
   const sourcesId = `${item.id}-sources`;
 
@@ -263,6 +309,16 @@ function Exchange({
       <div className="flex items-start gap-3">
         <Mascot mood={item.answerable ? "idea" : "curious"} className="mt-1 hidden h-12 w-12 sm:block" />
         <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md bg-brand-100 p-4">
+        {item.hintLevel !== null && (
+          <p className="mb-2 flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <span className="inline-flex items-center gap-1 rounded-full bg-hint/30 px-2.5 py-1 text-ink">
+              <Lightbulb className="h-3.5 w-3.5" aria-hidden /> Hint {item.hintLevel}/3
+            </span>
+            {item.concept && (
+              <span className="rounded-full bg-white px-2.5 py-1 text-brand-700">{item.concept}</span>
+            )}
+          </p>
+        )}
         <AnswerText text={item.aiAnswer} sourcesId={sourcesId} />
 
         {item.citations.length > 0 && (
@@ -288,6 +344,26 @@ function Exchange({
               ))}
             </ol>
           </details>
+        )}
+
+        {canHint && item.hintLevel !== null && item.hintLevel < 3 && (
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={onNextHint}
+              disabled={hinting}
+              className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-3.5 py-1.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-50"
+            >
+              <Lightbulb className="h-4 w-4" />
+              {hinting ? "Thinking…" : "Give me the next hint"}
+            </button>
+          </div>
+        )}
+        {canHint && item.hintLevel === 3 && (
+          <p className="mt-3 text-sm text-muted">
+            That was the last hint on this — give it a go yourself now.
+            {canEscalate && " Still stuck? Ask your teacher."}
+          </p>
         )}
 
         {canEscalate && item.status === "AI_ANSWERED" && (

@@ -26,6 +26,10 @@ export const threadItemSchema = z.object({
   answerable: z.boolean(),
   status: z.enum(["AI_ANSWERED", "ESCALATED", "TEACHER_ANSWERED"]),
   teacherAnswer: z.string().nullable(),
+  /** Socratic tutoring: 1-3 on the hint ladder, null for a plain answer. */
+  hintLevel: z.number().int().min(1).max(3).nullable().default(null),
+  /** What the student was stuck on, as the tutor named it. */
+  concept: z.string().nullable().default(null),
   /** ISO timestamps — these cross the server/client boundary. */
   createdAt: z.string(),
   answeredAt: z.string().nullable(),
@@ -48,6 +52,9 @@ export interface QuestionInbox {
     aiAnswer: string;
     citations: Citation[];
     answerable: boolean;
+    /** Set for a Socratic hint: where it sits on the ladder, and on what. */
+    hintLevel?: number | null;
+    concept?: string | null;
   }): Promise<ThreadItem>;
   /** Sends one of the learner's own questions to the teacher. Write actions only. */
   escalate(questionId: string): Promise<ThreadItem>;

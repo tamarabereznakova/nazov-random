@@ -14,8 +14,9 @@ export default async function KnowledgePage({
 }) {
   const { courseId } = await params;
 
+  let canTeach: boolean;
   try {
-    await requireCourseAccess(courseId, "view");
+    ({ canTeach } = await requireCourseAccess(courseId, "view"));
   } catch (err) {
     if (err instanceof ForbiddenError) notFound();
     throw err;
@@ -37,8 +38,12 @@ export default async function KnowledgePage({
       </Link>
 
       <PageHeader
-        title="Knowledge base"
-        description="Everything the AI pipeline extracted from this course's material."
+        title={canTeach ? "Knowledge base" : "Course material"}
+        description={
+          canTeach
+            ? "Everything the AI pipeline extracted from this course's material."
+            : "Search the course material, or open a document to study it."
+        }
       />
 
       <div className="mb-10">
@@ -56,10 +61,14 @@ export default async function KnowledgePage({
                 <div>
                   <h3 className="font-medium">{doc.title}</h3>
                   <p className="mt-1 text-sm text-neutral-500">{doc.summary}</p>
-                  <p className="mt-2 text-xs text-neutral-500">
-                    {doc._count.chunks} chunks · {doc._count.concepts} concepts ·{" "}
-                    {doc.language} · pipeline {doc.pipelineVersion} · model {doc.model}
-                  </p>
+                  {canTeach ? (
+                    <p className="mt-2 text-xs text-neutral-500">
+                      {doc._count.chunks} chunks · {doc._count.concepts} concepts ·{" "}
+                      {doc.language} · pipeline {doc.pipelineVersion} · model {doc.model}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-neutral-600">{doc._count.concepts} concepts</p>
+                  )}
                 </div>
                 <Link
                   href={`/courses/${courseId}/knowledge/${doc.id}`}

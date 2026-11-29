@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Help study brand: the @-cat logo and Micka, the cat mascot. Plain SVG coloured
+ * Help study brand: the @-cat logo and Muro, the cat mascot (the tutor). Plain SVG coloured
  * with theme classes, so they work in server and client components alike.
  */
 
@@ -49,7 +49,7 @@ export function Logo({ className }: { className?: string }) {
 
 export type MascotMood = "curious" | "idea" | "happy" | "thinking" | "sleepy";
 
-/** Micka, the cat. Moods follow the brand sheet: ?, a bulb, joy, a think, a nap. */
+/** Muro, the cat — the tutor. Moods follow the brand sheet: ?, a bulb, joy, a think, a nap. */
 export function Mascot({
   mood = "curious",
   className,

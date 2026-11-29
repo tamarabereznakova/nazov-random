@@ -114,9 +114,15 @@ Seeded accounts (password `password123`):
 | Email | Role |
 |---|---|
 | `admin@example.com` | ADMIN |
-| `teacher@example.com` | TEACHER — owns "Introduction to Biology" |
-| `student@example.com` | STUDENT — enrolled |
-| `student2@example.com` | STUDENT — enrolled |
+| `teacher@example.com` | TEACHER — owns "Python: Základy programovania" |
+| `student@example.com` | STUDENT — Sam, left fresh for the live demo |
+| `student2@example.com` … `student6@example.com` | STUDENTS — with some history (mastery, hints, failing tests) |
+
+The seed builds the demo course: two Slovak materials (*Cykly a zoznamy*, *Funkcie a
+rekurzia*) processed through the real pipeline with the configured AI (or offline
+fixtures under `MOCK_AI`), curated concepts, and four ready modules — flashcards, a
+quiz, Ask in Socratic mode and a coding exercise with three tests. Re-running it is
+safe: the seeded students' history is replaced, Sam's is never touched.
 
 ### AI configuration
 
@@ -171,18 +177,20 @@ MOCK_AI="0"
 
 ## Demo script
 
-1. Sign in as `teacher@example.com`.
-2. Open **Introduction to Biology** → press **Process** on `photosynthesis.md`.
-   This runs parse → chunk → embed → extract and fills the knowledge base.
-3. **Knowledge base → Browse & search** — ask it a question, see the ranked passages.
-4. **Create a module** → Flashcards → *Create & generate*. Do the same with **Ask**.
-5. Sign in as `student@example.com`, open the deck and work through it — XP pops up
-   as you go, and the header shows level, XP and streak.
-6. Open the Ask module, pick a starter question, then press **Ask my teacher** on
-   the answer.
-7. Back as the teacher: **Questions** shows the waiting question — answer it, and the
-   student sees the reply in their conversation. **Leaderboard** shows the class
-   (students only ever see each other's pseudonyms).
+The story: *a student gets stuck → the tutor guides them without giving it away →
+the tests pass → the teacher sees where the class gets stuck.*
+
+1. Teacher (`teacher@example.com`): open **Python: Základy programovania** — the
+   materials are processed; open one to see its concepts. Create a module if you like.
+2. Student (`student@example.com`): open **Úloha: súčet párnych čísel**, write code
+   that forgets the empty list, **Run tests** → 2 of 3 fail.
+3. **Help me (no solution)** on a failing test → hint 1 (a question), **Another hint**
+   → hint 2 (points at the line). Fix it, run again → 3/3 green, XP and *All green*.
+4. **Opýtaj sa tútora** (Ask, Socratic): ask it to just write the solution — it refuses
+   and asks a question instead; **Give me the next hint** climbs to 2 and 3.
+5. Teacher: **Where the class gets stuck** — weakest concepts, hints by concept and by
+   module, the most failing tests, questions the material can't answer, and
+   **Summarize it for me** for three sentences of advice.
 
 ## Architecture
 
@@ -368,6 +376,47 @@ A teacher sets an assignment; students hand in a written answer and the teacher 
 - A grade becomes a `task_graded` learning event for the student, dated when they handed in
   (so a teacher grading on Sunday gives nobody a streak day): gamification and the Moodle
   gradebook pick it up with no task-specific code. 90% or more pays like a mastered quiz.
+
+## The Socratic tutor
+
+Ask has a third answer style, **Socratic (hints, never the answer)**, and the coding
+module's **Help me** uses the same tutor (`lib/ai/socratic.ts`). It never gives the final
+answer or working code — not when begged, not to someone claiming to be a teacher — and
+climbs a ladder of hints on the same concept: **1** a guiding question, **2** points at the
+exact spot, **3** the principle on a different example. The level is decided by the server
+from the stored conversation (`nextHintLevel`), never from what the student types; code
+blocks longer than one line are taken out of a hint as a last guard. Each hint is stored on
+the `Question` row (`hintLevel`, `concept`) and emitted as a `hint_requested` learning event
+(no XP; it lowers mastery a little, more for deeper hints).
+
+## The Coding module
+
+One programming exercise (Python) with automated tests, set by teachers.
+
+- From a brief ("sum of the even numbers in a list") the AI drafts instructions, starter
+  code, 3–4 tests and a reference solution. When the runner is available, every test is
+  run against the reference and its real output becomes the expected one; teachers see
+  the tests and the solution, students only test names and inputs.
+- **Run tests** runs the code on the server against every test (5 s each). Results go to
+  `CodeRun`, written only by the server, so a pass cannot be forged; the browser's
+  progress is display only. All green once pays 20 XP (*All green*, *Bug squasher*).
+- **The runner** is `runner/server.py`, a small service with Piston's API
+  (`POST /api/v2/execute`), started by compose. It has no internet (an `internal`
+  network only the app shares), a read-only filesystem, no capabilities, an
+  unprivileged user and memory/CPU/process limits, plus per-program rlimits and a hard
+  timeout. A real Piston works too — set `CODE_RUNNER_URL` — but it needs a privileged
+  container, and the public emkc.org one is whitelist-only since February 2026. Without a
+  runner, Run tests says so instead of failing.
+
+## Where the class gets stuck
+
+`/courses/<id>/insights`, teachers only, linked from the course header. Counts students
+only (not teachers or admins): the 5 weakest concepts by average `TopicMastery` and how
+many are below 50%; hints by concept and by module, and how many students needed hint 3;
+the tests that fail for the most students and for how many they still fail; questions
+the material could not answer. **Summarize it for me** sends only these aggregates (no
+names, answers or code) to the AI for three sentences of advice. The numbers are
+computed by pure functions in `lib/insights/aggregate.ts`.
 
 ## Gamification
 

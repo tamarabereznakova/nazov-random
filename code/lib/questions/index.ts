@@ -28,6 +28,8 @@ const THREAD_SELECT = {
   teacherAnswer: true,
   createdAt: true,
   answeredAt: true,
+  hintLevel: true,
+  concept: true,
 } satisfies Prisma.QuestionSelect;
 
 type ThreadRow = Prisma.QuestionGetPayload<{ select: typeof THREAD_SELECT }>;
@@ -50,6 +52,8 @@ function toThreadItem(row: ThreadRow): ThreadItem {
     teacherAnswer: row.teacherAnswer,
     createdAt: row.createdAt.toISOString(),
     answeredAt: row.answeredAt?.toISOString() ?? null,
+    hintLevel: row.hintLevel,
+    concept: row.concept,
   };
 }
 
@@ -99,6 +103,8 @@ export function scopedInbox(scope: {
           aiAnswer: question.aiAnswer,
           citations: question.citations,
           answerable: question.answerable,
+          hintLevel: question.hintLevel ?? null,
+          concept: question.concept ?? null,
         },
         select: THREAD_SELECT,
       });

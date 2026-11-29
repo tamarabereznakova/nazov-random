@@ -29,6 +29,7 @@ export type AchievementIcon =
   | "scroll"
   | "clipboard"
   | "crosshair"
+  | "code"
   | "flame"
   | "star";
 
@@ -45,6 +46,7 @@ export const ACHIEVEMENT_CATEGORIES = [
   { key: "explainer", label: "Explainers" },
   { key: "summary", label: "Summaries" },
   { key: "tasks", label: "Tasks" },
+  { key: "coding", label: "Coding" },
   { key: "weakspots", label: "Weak spots" },
   { key: "streak", label: "Streaks" },
   { key: "level", label: "Levels" },
@@ -218,6 +220,25 @@ export const ACHIEVEMENTS: Achievement[] = [
     category: "tasks",
     goal: 1,
     progress: (s) => count(s, "task_mastered"),
+  },
+  {
+    // the server decides when tests pass (CodeRun), and each exercise counts once
+    code: "all_green",
+    name: "All green",
+    description: "Make every test of a coding exercise pass.",
+    icon: "code",
+    category: "coding",
+    goal: 1,
+    progress: (s) => count(s, "code_passed"),
+  },
+  {
+    code: "bug_squasher",
+    name: "Bug squasher",
+    description: "Get all tests green in 3 coding exercises.",
+    icon: "code",
+    category: "coding",
+    goal: 3,
+    progress: (s) => count(s, "code_passed"),
   },
   {
     // a weak-spots practice is a quiz or a deck: finishing it is submitting

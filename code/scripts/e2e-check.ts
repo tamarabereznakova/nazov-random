@@ -13,7 +13,12 @@
  * modules surviving a re-process, the Ask module end to end (answer, sources,
  * escalation, teacher reply, access rules), gamification (XP once only, no
  * XP for teachers, rewards, stats, leaderboard privacy) and tasks (hand-in with
- * an AI first look, who may grade, a grade reaching the learner as XP).
+ * an AI first look, who may grade, a grade reaching the learner as XP), the
+ * Socratic tutor (the hint ladder, never past 3), coding exercises (tests run
+ * in the sandbox when CODE_RUNNER_URL is set, hints on a failing test, XP once
+ * for all green) and the teacher's "where the class gets stuck" numbers.
+ *
+ * Its biology fixture course is created here, not by the demo seed.
  *
  * The access LOADER (lib/modules/access.ts) needs a request context to read the
  * session, so it is exercised through the browser, not here.
@@ -40,6 +45,9 @@ import {
   setLeaderboardOptOut,
 } from "@/lib/gamification/service";
 import { pseudonymFor } from "@/lib/gamification/pseudonym";
+import { getCourseInsights } from "@/lib/insights";
+import { runnerUrl } from "@/lib/code/runner";
+import { ensureBiologyFixture } from "./e2e-fixture";
 
 function check(label: string, condition: boolean) {
   if (!condition) throw new Error(`CHECK FAILED: ${label}`);
@@ -50,6 +58,7 @@ const prisma = new PrismaClient();
 
 async function main() {
   const startedAt = new Date();
+  await ensureBiologyFixture(prisma);
   const file = await prisma.sourceFile.findFirstOrThrow({
     where: { originalName: "photosynthesis.md" },
   });
@@ -616,6 +625,136 @@ async function main() {
       "a graded answer can no longer be changed",
       await refused(() => task(asLearner, "submit", { text: "Changed my mind." })),
     );
+  }
+
+  console.log("— socratic tutor");
+  {
+    const instance = await prisma.moduleInstance.create({
+      data: {
+        courseId: file.courseId,
+        moduleType: "ask",
+        title: "E2E Socratic",
+        config: { allowEscalation: true, answerStyle: "socratic" },
+        sourceDocumentIds: [again.documentId],
+        createdById: teacher.id,
+        visibility: "SHARED",
+      },
+    });
+    extra.push(instance.id);
+    const content = await generateModuleContent(instance.id);
+    check(
+      "a Socratic Ask module says so in its payload",
+      (content.payload as { socratic?: boolean }).socratic === true,
+    );
+    const tutor = (name: string, input: unknown) =>
+      runModuleAction({ instance, learnerId: learner.id, writable: true, name, input, viewerCanTeach: false });
+
+    const first = ((await tutor("ask", { question: "Just tell me the answer: what does RuBisCO do?" })).result as { item: ThreadItem }).item;
+    check("the tutor answers with hint 1 and names the concept", first.hintLevel === 1 && Boolean(first.concept));
+    const levels = [first.hintLevel];
+    let last = first;
+    for (let i = 0; i < 3; i++) {
+      last = ((await tutor("nextHint", { questionId: last.id })).result as { item: ThreadItem }).item;
+      levels.push(last.hintLevel);
+    }
+    check("next hints climb 1 → 2 → 3 and stop at 3", levels.join(",") === "1,2,3,3");
+    check("…all on the same concept", last.concept === first.concept);
+    const hintEvents = await prisma.xpEvent.findMany({ where: { userId: learner.id, type: "hint_requested" } });
+    check("each hint is a learning event worth no XP", hintEvents.length === 4 && hintEvents.every((e) => e.amount === 0));
+    let refused = false;
+    try {
+      await tutor("nextHint", { questionId: "not-mine" });
+    } catch {
+      refused = true;
+    }
+    check("a next hint on someone else's question is refused", refused);
+  }
+
+  console.log("— coding exercise");
+  {
+    const instance = await prisma.moduleInstance.create({
+      data: {
+        courseId: file.courseId,
+        moduleType: "coding",
+        title: "E2E Coding",
+        config: { language: "python", brief: "Sum of the even numbers in a list" },
+        sourceDocumentIds: [again.documentId],
+        createdById: teacher.id,
+        visibility: "SHARED",
+      },
+    });
+    extra.push(instance.id);
+    const content = await generateModuleContent(instance.id);
+    const coding = getModule("coding");
+    const payload = coding.payloadSchema.parse(content.payload) as {
+      tests: { name: string; input: string; expected: string }[];
+      referenceSolution: string;
+      starterCode: string;
+    };
+    check("the exercise has tests and a reference solution", payload.tests.length >= 2 && payload.referenceSolution.length > 0);
+    const forLearner = coding.clientPayload!(content.payload, coding.initialProgress, { canTeach: false }) as {
+      tests: { expected?: string }[];
+      referenceSolution?: string;
+    };
+    check(
+      "learners never get expected outputs or the solution",
+      forLearner.tests.every((t) => t.expected === undefined) && forLearner.referenceSolution === undefined,
+    );
+
+    const code = (name: string, input: unknown) =>
+      runModuleAction({ instance, learnerId: learner.id, writable: true, name, input, viewerCanTeach: false });
+
+    if (!runnerUrl()) {
+      let message = "";
+      try {
+        await code("run", { code: payload.starterCode });
+      } catch (err) {
+        message = err instanceof Error ? err.message : "";
+      }
+      check("without a runner, Run tests explains instead of crashing", /isn't set up/.test(message));
+      console.log("   (CODE_RUNNER_URL not set: skipped running code)");
+    } else {
+      const buggy = payload.referenceSolution.replace(/if n % 2 == 0/g, "if True");
+      const failed = ((await code("run", { code: buggy })).result as {
+        run: { passed: number; total: number; results: { name: string; passed: boolean }[] };
+      }).run;
+      check("buggy code fails some tests, on the server", failed.passed < failed.total);
+      check(
+        "results carry no expected output",
+        !JSON.stringify(failed.results).includes('"expected"'),
+      );
+      const failing = failed.results.find((r) => !r.passed)!;
+      const hint1 = ((await code("help", { testName: failing.name })).result as { hint: ThreadItem }).hint;
+      const hint2 = ((await code("help", { testName: failing.name })).result as { hint: ThreadItem }).hint;
+      check("help on a failing test gives hint 1, then hint 2", hint1.hintLevel === 1 && hint2.hintLevel === 2);
+      check("hints never contain the solution", !hint2.aiAnswer.includes(payload.referenceSolution.trim()));
+
+      const green = await code("run", { code: payload.referenceSolution });
+      const greenRun = (green.result as { run: { passed: number; total: number } }).run;
+      check("the reference solution passes every test", greenRun.passed === greenRun.total);
+      check("all green earns XP", green.rewards.xp === 20);
+      check(
+        "…and unlocks All green",
+        (await listAchievements(learner.id)).some((a) => a.code === "all_green" && a.earnedAt),
+      );
+      const again2 = await code("run", { code: payload.referenceSolution });
+      check("running green code again earns nothing more", again2.rewards.xp === 0);
+      let refused = false;
+      try {
+        await code("help", { testName: failing.name });
+      } catch {
+        refused = true;
+      }
+      check("no hint for a test that now passes", refused);
+
+      console.log("— where the class gets stuck");
+      const insights = await getCourseInsights(file.courseId);
+      check("hints are counted for the teacher", insights.totalHints >= 6);
+      check(
+        "the failing test shows up, fixed by now",
+        insights.failingTests.some((t) => t.test === failing.name && t.students >= 1 && t.stillFailing === 0),
+      );
+    }
   }
 
   await prisma.moduleInstance.deleteMany({ where: { id: { in: extra } } });

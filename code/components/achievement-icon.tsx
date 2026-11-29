@@ -7,6 +7,7 @@ import {
   MessageCircleQuestion,
   ScrollText,
   Sparkles,
+  SquareCode,
   Star,
   Target,
 } from "lucide-react";
@@ -22,6 +23,7 @@ const ICONS: Record<IconName, typeof Star> = {
   scroll: ScrollText,
   clipboard: ClipboardCheck,
   crosshair: Crosshair,
+  code: SquareCode,
   flame: Flame,
   star: Star,
 };

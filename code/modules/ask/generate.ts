@@ -62,6 +62,7 @@ export async function generateAsk(
     intro: result.intro,
     starterQuestions: result.starterQuestions.slice(0, 4),
     allowEscalation: config.allowEscalation,
+    socratic: config.answerStyle === "socratic",
   });
 }
 

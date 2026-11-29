@@ -9,6 +9,7 @@ import type { LearningEventDraft } from "@/lib/events/types";
 import { masteryFor } from "@/lib/mastery";
 import { scopedInbox } from "@/lib/questions";
 import { scopedSubmissions } from "@/lib/tasks";
+import { scopedCodeRuns } from "@/lib/code";
 import type { ActionContext, GenerateContext, ModuleAi } from "./types";
 
 /** The AI connector, narrowed to what modules may use. */
@@ -90,6 +91,12 @@ export function createActionContext<TConfig, TPayload>(opts: {
       moduleInstanceId: opts.moduleInstanceId,
       learnerId: opts.learnerId,
       viewerCanTeach: opts.viewerCanTeach,
+      writable: opts.writable,
+    }),
+    code: scopedCodeRuns({
+      courseId: opts.courseId,
+      moduleInstanceId: opts.moduleInstanceId,
+      learnerId: opts.learnerId,
       writable: opts.writable,
     }),
     emit(event) {

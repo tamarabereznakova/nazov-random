@@ -35,6 +35,13 @@ export const XP_RULES: Record<string, XpRule> = {
   // so achievements can count graded work. Top marks pay like a mastered quiz.
   task_graded: { xp: 0 },
   task_mastered: { xp: 10, dailyCap: 30 },
+  // running code is how you work, not an achievement: it counts for the
+  // streak but pays nothing, or "Run" would be a points button
+  code_run: { xp: 0 },
+  // all tests green, once per exercise
+  code_passed: { xp: 20, dailyCap: 60 },
+  // asking for a hint is good, but must not be a way to farm points
+  hint_requested: { xp: 0 },
 };
 
 /** Events from a module this file has never heard of still count a little,

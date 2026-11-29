@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { actionsFor, defineModule, ModuleActionError } from "@/lib/modules/types";
-import { askTheMaterial } from "./answer";
+import { askTheMaterial, nextHint } from "./answer";
 import { generateAsk } from "./generate";
 import { AskRenderer } from "./Renderer";
 import {
@@ -9,6 +9,7 @@ import {
   askPayloadSchema,
   askProgressSchema,
   escalateInputSchema,
+  nextHintInputSchema,
   type AskConfig,
   type AskPayload,
   type AskProgress,
@@ -44,6 +45,7 @@ export const askModule = defineModule<AskConfig, AskPayload, AskProgress>({
       options: [
         { value: "short", label: "Short and to the point" },
         { value: "detailed", label: "Detailed explanations" },
+        { value: "socratic", label: "Socratic (hints, never the answer)" },
       ],
     },
     {
@@ -83,6 +85,13 @@ export const askModule = defineModule<AskConfig, AskPayload, AskProgress>({
       access: "write",
       input: askInputSchema,
       run: async (ctx, { question }) => ({ item: await askTheMaterial(ctx, question) }),
+    }),
+
+    /** Socratic mode: the next rung of the hint ladder on the same concept. */
+    nextHint: action({
+      access: "write",
+      input: nextHintInputSchema,
+      run: async (ctx, { questionId }) => ({ item: await nextHint(ctx, questionId) }),
     }),
 
     escalate: action({

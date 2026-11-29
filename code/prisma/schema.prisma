@@ -48,6 +48,7 @@ model User {
   questionsAsked      Question[]           @relation("QuestionAsker")
   questionsAnswered   Question[]           @relation("QuestionAnswerer")
   taskSubmissions     TaskSubmission[]     @relation("TaskSubmitter")
+  codeRuns            CodeRun[]
   tasksGraded         TaskSubmission[]     @relation("TaskGrader")
   xpEvents            XpEvent[]
   achievements        UserAchievement[]
@@ -127,6 +128,7 @@ model Course {
   moduleInstances ModuleInstance[]
   questions       Question[]
   taskSubmissions TaskSubmission[]
+  codeRuns        CodeRun[]
   xpEvents        XpEvent[]
   gamification    CourseGamification?
   lmsLinks        LmsCourseLink[]
@@ -271,6 +273,7 @@ model ModuleInstance {
   progress         ModuleProgress[]
   questions        Question[]
   taskSubmissions  TaskSubmission[]
+  codeRuns         CodeRun[]
   lmsResourceLinks LmsResourceLink[]
 
   @@index([courseId])
@@ -376,6 +379,12 @@ model Question {
   teacherAnswer    String?
   answeredById     String?
   answeredAt       DateTime?
+  /// Socratic tutoring: how far the hint ladder went (1 = a guiding question,
+  /// 2 = points at the spot, 3 = the principle on another example). Null for
+  /// a plain answer. Set by the server from the thread, never by the student.
+  hintLevel        Int?
+  /// The concept the student was stuck on, as the tutor named it.
+  concept          String?
   createdAt        DateTime       @default(now())
 
   course         Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -385,6 +394,32 @@ model Question {
 
   @@index([moduleInstanceId, userId, createdAt])
   @@index([courseId, status])
+}
+
+// ------------------------------------------------- coding exercises
+
+/// One "Run tests" of a coding module: the code as run and how each test went.
+/// Written only by the server (lib/code), so a result cannot be forged by a
+/// client, and the expected outputs never leave the server.
+model CodeRun {
+  id               String   @id @default(cuid())
+  courseId         String
+  moduleInstanceId String
+  userId           String
+  code             String
+  passed           Int
+  total            Int
+  /// [{ name, input, passed, output, error }] — the learner's output, never
+  /// the expected one.
+  results          Json
+  createdAt        DateTime @default(now())
+
+  course         Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  moduleInstance ModuleInstance @relation(fields: [moduleInstanceId], references: [id], onDelete: Cascade)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([moduleInstanceId, userId, createdAt])
+  @@index([courseId])
 }
 
 // ------------------------------------------------- tasks

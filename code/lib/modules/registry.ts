@@ -1,4 +1,5 @@
 import { askModule } from "@/modules/ask/module";
+import { codingModule } from "@/modules/coding/module";
 import { flashcardsModule } from "@/modules/flashcards/module";
 import { explainerModule } from "@/modules/explainer/module";
 import { quizModule } from "@/modules/quiz/module";
@@ -23,6 +24,7 @@ const MODULES: LearningModule<any, any, any>[] = [
   weakspotsModule,
   summaryModule,
   tasksModule,
+  codingModule,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

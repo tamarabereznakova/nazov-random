@@ -107,10 +107,40 @@ services:
       MOODLE_ALLOW_INSECURE: ${MOODLE_ALLOW_INSECURE:-0}
       STORAGE_DRIVER: local
       STORAGE_LOCAL_DIR: /app/storage
+      # sandbox for the coding module's tests (Piston API); see `runner` below
+      CODE_RUNNER_URL: ${CODE_RUNNER_URL:-http://runner:2000}
     ports:
       - "3000:3000"
     volumes:
       - storage:/app/storage
+    networks:
+      - default
+      - sandbox
+
+  # Runs learners' programs for the coding module, behind a Piston-compatible
+  # API (runner/server.py). Locked down by the container: no internet (the
+  # sandbox network is internal — only the app can reach it), read-only
+  # filesystem, no capabilities, an unprivileged user, and memory, CPU and
+  # process limits. A real Piston works too: set CODE_RUNNER_URL. It is not
+  # used here because it needs a privileged container.
+  runner:
+    image: python:3.12-slim
+    container_name: nazov-random-runner
+    restart: unless-stopped
+    command: ["python", "-I", "/runner/server.py"]
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    volumes:
+      - ./runner:/runner:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+    networks:
+      - sandbox
 
   # Opt-in demo data: docker compose run --rm seed
   seed:
@@ -132,6 +162,16 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/nazov_random?schema=public
       STORAGE_LOCAL_DIR: /app/storage
+      # the seed processes the demo material with the app's own AI settings
+      # (the admin-saved key is decrypted with AUTH_SECRET), so its embeddings
+      # match what the app searches with
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-secret-change-me}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      BASE_URL: ${BASE_URL:-}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4o-mini}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      MOCK_AI: ${MOCK_AI:-0}
     volumes:
       - storage:/app/storage
     # share the migrate image; drop its Prisma entrypoint
@@ -143,3 +183,9 @@ services:
 volumes:
   pgdata:
   storage:
+
+networks:
+  default: {}
+  # no route to the internet: the code runner can only be reached by the app
+  sandbox:
+    internal: true
