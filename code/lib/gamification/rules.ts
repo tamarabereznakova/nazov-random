@@ -27,6 +27,8 @@ export const XP_RULES: Record<string, XpRule> = {
   quiz_mastered: { xp: 10, dailyCap: 30 },
   question_asked: { xp: 3, dailyCap: 15 },
   section_read: { xp: 2, dailyCap: 20 },
+  // opening a summary is quick, and counts once per summary
+  summary_read: { xp: 2, dailyCap: 10 },
 };
 
 /** Events from a module this file has never heard of still count a little,

@@ -1,12 +1,17 @@
-import { Flame, Zap } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Flame, Zap } from "lucide-react";
 import { getLearnerStats, listAchievements } from "@/lib/gamification/service";
+import { AchievementCard } from "@/components/achievement-card";
 import { AchievementIcon } from "@/components/achievement-icon";
 import { Card } from "@/components/ui";
-import { cn } from "@/lib/utils";
 
 /**
  * "Your progress" on the dashboard: level, XP to the next level, streak and
  * achievements. Renders nothing for teachers and admins.
+ *
+ * Achievements are a summary here — the latest unlocked, and the ones closest
+ * to unlocking — so the dashboard stays the same size however many there are.
+ * The full list is on /achievements.
  */
 export async function LearnerProgress({ userId }: { userId: string }) {
   const [stats, achievements] = await Promise.all([
@@ -16,7 +21,16 @@ export async function LearnerProgress({ userId }: { userId: string }) {
   if (!stats) return null;
 
   const { totalXp, level, streak } = stats;
-  const earned = achievements.filter((a) => a.earnedAt).length;
+  const unlocked = achievements.filter((a) => a.unlocked);
+  // latest first; one reached but not recorded yet has no date, so goes last
+  const recent = [...unlocked]
+    .sort((a, b) => (b.earnedAt?.getTime() ?? 0) - (a.earnedAt?.getTime() ?? 0))
+    .slice(0, 5);
+  // closest to unlocking first; between equals, the smaller goal (the easier)
+  const nextUp = achievements
+    .filter((a) => !a.unlocked)
+    .sort((a, b) => b.current / b.goal - a.current / a.goal || a.goal - b.goal)
+    .slice(0, 4);
 
   return (
     <section id="progress" className="mb-10 scroll-mt-6">
@@ -72,41 +86,52 @@ export async function LearnerProgress({ userId }: { userId: string }) {
         </Card>
       </div>
 
-      <h3 className="mt-6 mb-3 text-sm font-medium text-neutral-800 dark:text-neutral-200">
-        Achievements · {earned} of {achievements.length}
-      </h3>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {achievements.map((a) => (
-          <li
-            key={a.code}
-            className={cn(
-              "flex items-start gap-3 rounded-xl border p-3",
-              a.earnedAt
-                ? "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30"
-                : "border-dashed border-neutral-300 dark:border-neutral-700",
-            )}
-          >
-            <span
-              className={cn(
-                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
-                a.earnedAt
-                  ? "bg-amber-400 text-amber-950"
-                  : "bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400",
-              )}
-            >
-              <AchievementIcon name={a.icon} className="h-5 w-5" />
-            </span>
-            <span>
-              <span className="block text-sm font-medium text-neutral-900 dark:text-neutral-100">
+      <div className="mt-6 mb-3 flex items-baseline justify-between gap-4">
+        <h3 className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
+          Achievements · {unlocked.length} of {achievements.length}
+        </h3>
+        <Link
+          href="/achievements"
+          className="inline-flex items-center gap-1 text-sm font-medium text-amber-800 hover:underline dark:text-amber-300"
+        >
+          See all <ArrowRight className="h-4 w-4" aria-hidden />
+        </Link>
+      </div>
+
+      {recent.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-neutral-600 dark:text-neutral-400">Latest:</span>
+          <ul className="flex flex-wrap gap-2">
+            {recent.map((a) => (
+              <li
+                key={a.code}
+                title={a.description}
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 py-0.5 pr-3 pl-0.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+              >
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-amber-950">
+                  <AchievementIcon name={a.icon} className="h-3 w-3" />
+                </span>
                 {a.name}
-              </span>
-              <span className="block text-xs text-neutral-700 dark:text-neutral-300">
-                {a.earnedAt ? `Unlocked · ${a.description}` : a.description}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {nextUp.length > 0 ? (
+        <>
+          <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">Next up</p>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {nextUp.map((a) => (
+              <AchievementCard key={a.code} achievement={a} />
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="text-sm text-neutral-700 dark:text-neutral-300">
+          You have unlocked every achievement. Impressive!
+        </p>
+      )}
     </section>
   );
 }
