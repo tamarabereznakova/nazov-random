@@ -368,6 +368,119 @@ achievements and a per-course leaderboard, all driven by learning events.
 - New modules earn XP without editing gamification: unknown event types get a small
   default.
 
+## Moodle (LTI 1.3)
+
+Students and teachers can open this app **from a Moodle activity with no second
+password**, and quiz scores go back into the **Moodle gradebook**. It is off by
+default: set `MOODLE_ENABLED=1` and restart. With it off, every `/api/lti` address
+answers 404.
+
+| Variable | Meaning |
+|---|---|
+| `MOODLE_ENABLED` | Turn the integration on. |
+| `MOODLE_ADAPTER` | `lti` (default) talks to platforms; `log` only logs grades instead of sending them. |
+| `MOODLE_ALLOW_INSECURE` | Development or an internal network only: allow `http://` and private addresses for platform URLs. |
+| `AUTH_URL` | This app's public origin, needed behind a proxy so the URLs shown to Moodle are right. |
+
+### Setting it up
+
+1. **Here:** open Administration → Moodle. It shows three URLs to give Moodle.
+2. **In Moodle:** Site administration → Plugins → Activity modules → External tool →
+   *Manage tools* → *configure a tool manually*. Choose **LTI version 1.3**, **Public key
+   type: keyset URL**, paste the three URLs, and switch on **Assignment and Grade Services**
+   (for grade sync) and **Names and Role Provisioning** (for the roster). Moodle then shows the
+   *Platform ID, Client ID, Deployment ID, Authentication request URL, Access token URL* and
+   *Public keyset URL*.
+3. **Here again:** register those values under *Register a platform*. A launch from any site
+   that is not registered is refused.
+4. **Per module:** open a module **shared with the class** (one a teacher made), copy the
+   *Custom parameter* line (`module=<id>`) into a Moodle external tool activity, set the
+   activity's *launch container* to **New window** and *Accept grades from the tool* to
+   **Always**, then open the activity once as an instructor. That links the activity, its
+   grade column and the module.
+
+### What happens on a launch
+
+Moodle sends the browser to `/api/lti/login`, which records a single-use state and nonce and
+sends the browser on to Moodle. Moodle posts a signed token back to `/api/lti/launch`. Only
+after **all** of the following is anything about the person believed: the request carries a
+cookie from the matching login in *this* browser, the state is claimed exactly once, the
+token's RS256 signature verifies against the platform's published keys, the issuer, audience,
+age (10 minutes), nonce and deployment all match, and the claims are an LTI resource-link
+launch. Then an account, course and enrolment are created or updated, and a one-time ticket is
+handed to Auth.js, which starts a normal session.
+
+- **Accounts.** Matched on Moodle's stable user id and **never on email**: a Moodle user can set
+  any email, so matching on it would let them take over an existing account (an impostor whose
+  Moodle email is `admin@…` gets a new account, not the admin's). New accounts get a synthetic
+  `…@lti.invalid` address and **no password**, so they can only be entered through a verified launch.
+- **Roles** come only from the verified token, through the platform's role map (default:
+  Instructor → teacher, Learner → student, **Administrator → administrator**: change that on the
+  platform if a Moodle admin should not be an admin here). The most privileged match wins and an
+  unknown role gets nothing. Roles are **re-read on every launch**, so accounts created through Moodle
+  take their role from Moodle each time (a demoted administrator loses admin; a role edited by
+  hand here is overwritten at the next launch). A person's platform-level role follows the
+  *most recent* launch, so someone who teaches one course and studies in another can flip
+  between teacher and student there; what they can do **inside** each course comes from their
+  enrolment in it and does not flip.
+- **Courses.** The first launch from a Moodle course creates the course here, but only an
+  **instructor's** launch can (a student can never become a course's owner). If a course's owner
+  later appears as a student, ownership passes to another instructor, or the launch is refused
+  when there is none, so a demoted instructor does not keep reading every student's work.
+- **Placing a module.** Only an instructor's launch can link a module, only to a module that is
+  **shared** and in **that** course. A student's private module is never placed in a gradebook.
+
+### Grades
+
+When a student submits a quiz the score is queued, then sent in the background. Each score is
+first written to an outbox table, so a crash or an outage leaves a pending or failed row to retry
+rather than a grade silently lost. Failures are retried with backoff (3 tries); the rest are
+listed under *Grades sent to Moodle* with the reason and a **Retry** button. The score carries the
+time it was *earned*, so a delayed retry cannot overwrite a newer grade. Per placement, an
+instructor chooses whether to send grades and whether the **latest** or the **best** attempt
+counts. Teachers trying a quiz are not graded.
+
+The grade (AGS) and roster (NRPS) addresses come from the token, so they are checked before use:
+`https` only and no private or loopback address (unless `MOODLE_ALLOW_INSECURE`), no embedded
+credentials, redirects refused, and roster pagination never leaves the first host.
+
+### Try it without a Moodle
+
+`scripts/lti-sim/` is a fake Moodle that plays the *platform* side of the protocol (key set,
+authorization endpoint, token endpoint that verifies the tool's signed assertion, gradebook,
+roster).
+
+```bash
+MOODLE_ENABLED=1 MOODLE_ALLOW_INSECURE=1 npm run dev
+```
+
+```bash
+npm run lti:sim
+```
+
+Then open http://localhost:4010 and "open the activity" as an instructor or a learner (add
+`?module=<id>` to place a shared module). `npm run lti:e2e` drives the whole thing, including a
+long list of attacks, against a running copy of the app. **It rewrites data for the simulated
+platform: point it at a scratch database only.**
+
+### Limits
+
+- **Not tested against a real Moodle.** Everything above is verified against the simulator, which
+  implements the specification independently of this code, but a real Moodle can differ in details.
+  Expect to adjust once you try one.
+- **HTTPS is required in production.** The login state cookie must survive Moodle's cross-site
+  POST, which needs `SameSite=None; Secure`. Plain `http` works only when both sites share a domain
+  (such as two localhost ports). Launches **inside an iframe are refused with an explanation**;
+  set the activity's launch container to *New window*.
+- No deep linking: a module is placed with the custom parameter, not picked from inside Moodle.
+- Platform key sets are cached for 10 minutes, and a key that changes *without* a new key id can
+  be rejected until the cache expires.
+- The URL checks look at the address as written. A public hostname that DNS-resolves to a private
+  address is not caught.
+- The roster sync (admin only) adds and updates; it never removes anyone.
+- The tool's own signing key lives in the database, encrypted with a key derived from
+  `AUTH_SECRET`. Changing `AUTH_SECRET` makes it unreadable and a new key is issued automatically.
+
 ## Verification
 
 From `code/`:

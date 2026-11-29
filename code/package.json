@@ -14,6 +14,8 @@
     "db:push": "prisma db push",
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
+    "lti:sim": "tsx scripts/lti-sim-platform.ts --register",
+    "lti:e2e": "tsx scripts/lti-e2e.ts",
     "postinstall": "prisma generate"
   },
   "prisma": {
@@ -24,6 +26,7 @@
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
+    "jose": "^6.2.18",
     "lucide-react": "^0.549.0",
     "mammoth": "^1.13.0",
     "next": "^16.4.6",

@@ -4,6 +4,8 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
+import { moodleEnabled } from "@/lib/lms/config";
+import { consumeLoginTicket } from "@/lib/lms/ticket";
 import { verifyPassword } from "./password";
 
 export const credentialsSchema = z.object({
@@ -42,6 +44,29 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!ok) return null;
 
         return { id: user.id, email: user.email, name: user.name, role: user.role };
+      },
+    }),
+
+    /**
+     * Sign-in from a Moodle launch. It accepts nothing but a one-time ticket that
+     * POST /api/lti/launch mints AFTER the launch token, state and nonce have all
+     * been verified (lib/lms). A ticket cannot be guessed, expires in a minute and
+     * works once, so this provider cannot be used to sign in any other way. With
+     * MOODLE_ENABLED off it refuses everything.
+     */
+    Credentials({
+      id: "lti",
+      name: "Moodle",
+      credentials: { ticket: { label: "Ticket", type: "text" } },
+      async authorize(raw) {
+        if (!moodleEnabled()) return null;
+        const ticket = typeof raw?.ticket === "string" ? raw.ticket : "";
+        if (ticket.length < 20 || ticket.length > 200) return null;
+
+        const user = await consumeLoginTicket(ticket);
+        return user
+          ? { id: user.id, email: user.email, name: user.name, role: user.role }
+          : null;
       },
     }),
   ],

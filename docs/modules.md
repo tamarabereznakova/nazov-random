@@ -121,7 +121,7 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
   - Students see classmates only under **pseudonyms**; real names are for teachers. One app time zone (`Europe/Bratislava`) instead of per-user zones.
   - The progress event bus (section 4.2) exists: modules declare `events(change)`, the core publishes them, consumers are listed in `lib/events/index.ts`. Weak spots can plug in there.
 
-### 2.9 `moodle` (service module)
+### 2.9 `moodle` (service module) *(implemented, `code/lib/lms/`)*
 
 - **Purpose:** students and teachers log in from Moodle with no extra password, and results flow back to the Moodle gradebook.
 - **Type:** service module behind an `LmsAdapter` interface (`launch`, `mapRoles`, `syncRoster`, `passbackGrade`), so Canvas or another LMS can be added later. Credentials login stays as the fallback, and the module is switched on with an env flag (`MOODLE_ENABLED`).
@@ -142,6 +142,18 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
   - Moodle often loads the tool in an iframe, so session cookies need `SameSite=None; Secure`, or the launch should open in a new window.
 - **Risks:** a Moodle admin must register the tool, and LTI debugging is slow. Test against a local Moodle in Docker. Hackathon fallback: a stub adapter that simulates a launch and logs grade passback calls.
 - **Phase:** later. Depends on `identity`, `courses` and the grade-producing modules (`quiz`, `tasks`).
+
+**As built, and where it differs from the outline above.** See the README section "Moodle (LTI 1.3)" for setup and limits.
+
+- **Verified against a simulator, not a real Moodle.** `scripts/lti-sim/` plays the platform side of the protocol independently of the app's code, and `npm run lti:e2e` runs 85 checks against it, including attacks. A real Moodle may differ in details.
+- **Data model.** One `LmsLink` could not hold three different relationships, so it is split: `LmsPlatform`, `LmsUserLink` (person), `LmsCourseLink` (course, plus the roster URL), `LmsResourceLink` (a module placed on an activity, plus its grade column). `LmsLaunch` holds the single-use state and nonce (hashed), `LmsTicket` the one-time login ticket, `LmsGradeSync` the grade outbox, and `LmsKey` the tool's own signing key.
+- **Accounts are matched on the platform's user id, never on email.** A Moodle user can set any email, so matching on it would let them take over an existing account. New accounts get a synthetic address and no password.
+- **Grades use the event bus.** Moodle is a consumer of `quiz_submitted` (which carries a 0–100 `score`), registered in `lib/events/index.ts`; `task_graded` is already in its list for when `tasks` exists. `moodle.grade_sent` and `moodle.grade_failed` are log lines plus rows in `LmsGradeSync`, not bus events. Sending goes through an outbox, so a failure is recorded and retryable, and is retried with backoff.
+- **Module placement.** The instructor puts `module=<id>` in the Moodle activity's custom parameters; the first instructor launch links it. Only shared modules in the same course can be placed. There is no deep linking.
+- **`linkModuleInstance`** takes `(platformId, resourceLinkId, moodleCourseId, moduleInstanceId, lineItemUrl)`, since a placement needs those to be addressed.
+- **The "stub adapter" is the `log` adapter** (`MOODLE_ADAPTER=log`): grades are logged instead of sent. It cannot start a launch, deliberately: a launch that skipped verification would be a back door. The simulator exercises the real verification instead.
+- **Iframes.** A launch inside a frame is refused with an explanation; the supported mode is *launch container: New window*. `SameSite=None; Secure` (HTTPS) is used for the login-state cookie where available.
+- **Roster sync** is an admin action that only adds and updates people; it never removes anyone.
 
 ## 3. Shared module conventions
 

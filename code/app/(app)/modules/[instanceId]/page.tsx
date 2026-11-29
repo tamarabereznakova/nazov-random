@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Eye } from "lucide-react";
+import { prisma } from "@/lib/db";
 import { ForbiddenError } from "@/lib/auth/guards";
+import { moodleEnabled } from "@/lib/lms/config";
 import { loadModuleForViewer } from "@/lib/modules/access";
 import { getModule, hasModule } from "@/lib/modules/registry";
 import {
@@ -12,6 +14,7 @@ import {
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { ModuleHost } from "./module-host";
 import { ModuleControls } from "./module-controls";
+import { ModuleMoodlePanel } from "./moodle-panel";
 
 /**
  * Generic host for every module type: loads the instance, its latest content
@@ -62,6 +65,26 @@ export default async function ModulePage({
     ? learningModule.progressSchema.safeParse(progressRow.state)
     : null;
   const progressValue = progress?.success ? progress.data : learningModule.initialProgress;
+
+  // Moodle placements are only for modules shared with the class, and only
+  // someone who manages the module sees or changes how they report scores.
+  const showMoodle = moodleEnabled() && canManage && instance.visibility === "SHARED";
+  const placements = showMoodle
+    ? (
+        await prisma.lmsResourceLink.findMany({
+          where: { moduleInstanceId: instance.id },
+          orderBy: { createdAt: "asc" },
+          include: { platform: { select: { name: true } } },
+        })
+      ).map((p) => ({
+        id: p.id,
+        platform: p.platform.name,
+        moodleCourseId: p.moodleCourseId,
+        hasGradeColumn: Boolean(p.lineItemUrl),
+        sendGrades: p.sendGrades,
+        scoreMode: p.scoreMode,
+      }))
+    : [];
 
   const ownerName = instance.createdBy.name ?? instance.createdBy.email;
   // someone looking at a student's private module: a teacher, or an admin
@@ -128,6 +151,12 @@ export default async function ModulePage({
             instanceId={instance.id}
             ownerName={isOwner ? undefined : ownerName}
           />
+        </div>
+      )}
+
+      {showMoodle && (
+        <div className="mb-6">
+          <ModuleMoodlePanel moduleInstanceId={instance.id} placements={placements} />
         </div>
       )}
 

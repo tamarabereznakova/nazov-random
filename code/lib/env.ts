@@ -16,6 +16,25 @@ const schema = z.object({
     .default("0")
     .transform((v) => v === "1" || v.toLowerCase() === "true"),
 
+  // Moodle / LTI 1.3. Off unless switched on: with it off every /api/lti route
+  // answers 404 and no launch can be made.
+  MOODLE_ENABLED: z
+    .string()
+    .default("0")
+    .transform((v) => v === "1" || v.toLowerCase() === "true"),
+  // "lti" talks to real platforms; "log" only logs grades instead of sending them.
+  MOODLE_ADAPTER: z.enum(["lti", "log"]).default("lti"),
+  // Development / internal networks only: allow http:// and private or loopback
+  // addresses for platform URLs. Off by default, because this server fetches URLs
+  // that come from the platform and must not be steerable at its own network.
+  MOODLE_ALLOW_INSECURE: z
+    .string()
+    .default("0")
+    .transform((v) => v === "1" || v.toLowerCase() === "true"),
+  // Public origin of this app, e.g. https://app.example.com. Falls back to the
+  // request's own origin when empty. Compose passes "" when it is unset.
+  AUTH_URL: z.string().default(""),
+
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   STORAGE_LOCAL_DIR: z.string().default("./storage"),
 

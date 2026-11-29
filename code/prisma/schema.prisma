@@ -50,6 +50,10 @@ model User {
   xpEvents            XpEvent[]
   achievements        UserAchievement[]
   gamificationProfile GamificationProfile?
+
+  lmsLinks      LmsUserLink[]
+  lmsTickets    LmsTicket[]
+  lmsGradeSyncs LmsGradeSync[]
 }
 
 model Account {
@@ -122,6 +126,7 @@ model Course {
   questions       Question[]
   xpEvents        XpEvent[]
   gamification    CourseGamification?
+  lmsLinks        LmsCourseLink[]
 
   @@index([ownerId])
 }
@@ -257,11 +262,12 @@ model ModuleInstance {
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 
-  course    Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  createdBy User             @relation("ModuleCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  contents  ModuleContent[]
-  progress  ModuleProgress[]
-  questions Question[]
+  course           Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy        User              @relation("ModuleCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  contents         ModuleContent[]
+  progress         ModuleProgress[]
+  questions        Question[]
+  lmsResourceLinks LmsResourceLink[]
 
   @@index([courseId])
   @@index([courseId, createdById])
@@ -438,4 +444,186 @@ model CourseGamification {
   updatedAt          DateTime @updatedAt
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+}
+
+// ------------------------------------------------- Moodle / LTI 1.3
+//
+// Moodle (or any LTI 1.3 platform) opens this app, proves who the person is with
+// a signed token, and receives grades back. Nothing here is used unless
+// MOODLE_ENABLED is set. See lib/lms.
+
+/// A platform this deployment trusts. Registered by an admin; a launch from any
+/// issuer that is not a row here is refused.
+model LmsPlatform {
+  id            String   @id @default(cuid())
+  name          String
+  /// The platform's `iss` claim, normally its site URL.
+  issuer        String
+  /// Identifies this tool's registration on the platform (the `aud` claim).
+  clientId      String
+  deploymentId  String
+  /// OIDC authorization endpoint the browser is sent to during login.
+  authUrl       String
+  /// OAuth2 token endpoint, where this app obtains a token to send grades.
+  tokenUrl      String
+  /// The platform's public keys, used to verify the launch token's signature.
+  jwksUrl       String
+  /// LTI role name -> platform role, e.g. {"Instructor": "TEACHER"}.
+  roleMap       Json
+  /// Default for new placements: send quiz scores back to the gradebook.
+  gradePassback Boolean  @default(true)
+  enabled       Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  userLinks     LmsUserLink[]
+  courseLinks   LmsCourseLink[]
+  resourceLinks LmsResourceLink[]
+  launches      LmsLaunch[]
+
+  @@unique([issuer, clientId])
+}
+
+/// A person on a platform <-> an account here. Matched on the platform's stable
+/// user id only, NEVER on email: a platform user can set any email they like, so
+/// matching on it would let them take over an existing account.
+model LmsUserLink {
+  id           String   @id @default(cuid())
+  platformId   String
+  /// The platform's id for the person (the `sub` claim).
+  moodleUserId String
+  userId       String
+  createdAt    DateTime @default(now())
+
+  platform LmsPlatform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([platformId, moodleUserId])
+  @@unique([platformId, userId])
+  @@index([userId])
+}
+
+/// A course on a platform <-> a course here.
+model LmsCourseLink {
+  id             String   @id @default(cuid())
+  platformId     String
+  /// The platform's id for the course (the `context.id` claim).
+  moodleCourseId String
+  courseId       String
+  /// Names and Roles service endpoint for the roster, refreshed on every launch.
+  membershipsUrl String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  platform LmsPlatform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  course   Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([platformId, moodleCourseId])
+  @@index([courseId])
+}
+
+enum LmsScoreMode {
+  /// Every new score replaces the one in the gradebook.
+  LATEST
+  /// Only a score higher than anything already sent.
+  BEST
+}
+
+/// One placement of a module in a platform course, and the gradebook column it
+/// reports to. Created when an instructor launches a module from the platform.
+model LmsResourceLink {
+  id               String       @id @default(cuid())
+  platformId       String
+  /// The platform's id for this placement (the `resource_link.id` claim).
+  resourceLinkId   String
+  moodleCourseId   String
+  moduleInstanceId String
+  /// The gradebook column (AGS line item). Null when the platform was not set
+  /// up to accept grades for this placement.
+  lineItemUrl      String?
+  sendGrades       Boolean      @default(true)
+  scoreMode        LmsScoreMode @default(LATEST)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  platform       LmsPlatform    @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  moduleInstance ModuleInstance @relation(fields: [moduleInstanceId], references: [id], onDelete: Cascade)
+  grades         LmsGradeSync[]
+
+  @@unique([platformId, resourceLinkId])
+  @@index([moduleInstanceId])
+}
+
+/// One in-flight login: its state and nonce. Single use and short-lived. Both
+/// are stored as hashes, so reading this table reveals nothing a launch needs.
+model LmsLaunch {
+  id         String    @id @default(cuid())
+  platformId String
+  stateHash  String    @unique
+  nonceHash  String
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  usedAt     DateTime?
+
+  platform LmsPlatform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+/// A one-time ticket that turns a VERIFIED launch into an Auth.js session. Only
+/// the launch route can mint one, it is stored as a hash, and it works once.
+model LmsTicket {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  userId     String
+  /// An internal path only, never a URL taken from the platform.
+  redirectTo String
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+enum LmsGradeStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// The outbox and the log of grades sent to a platform: what was owed, what was
+/// delivered, and what failed and why (moodle.grade_sent / moodle.grade_failed).
+/// A row is written BEFORE any network call, so a crash mid-send leaves a pending
+/// row that can be retried instead of a grade that silently never arrived.
+model LmsGradeSync {
+  id             String         @id @default(cuid())
+  resourceLinkId String
+  userId         String
+  /// 0-100.
+  score          Float
+  status         LmsGradeStatus @default(PENDING)
+  attempts       Int            @default(0)
+  lastError      String?
+  createdAt      DateTime       @default(now())
+  sentAt         DateTime?
+  updatedAt      DateTime       @updatedAt
+
+  resourceLink LmsResourceLink @relation(fields: [resourceLinkId], references: [id], onDelete: Cascade)
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([resourceLinkId, userId])
+}
+
+/// This tool's own RSA signing key, used to authenticate to a platform's token
+/// endpoint. One row. The private half is encrypted at rest, like the AI key.
+model LmsKey {
+  id               String   @id @default("current")
+  kid              String   @unique
+  publicJwk        Json
+  /// AES-256-GCM ciphertext (lib/ai/secret.ts), keyed from AUTH_SECRET.
+  privateKeyCipher String
+  createdAt        DateTime @default(now())
 }

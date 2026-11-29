@@ -1,6 +1,9 @@
 import { Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { headers } from "next/headers";
 import { requireRole } from "@/lib/auth/guards";
+import { toolOrigin } from "@/lib/lms/config";
+import { getMoodleOverview } from "@/lib/lms/overview";
 import { Card, PageHeader } from "@/components/ui";
 import { getAiSettingsView } from "@/lib/ai/settings";
 import { ai } from "@/lib/ai/client";
@@ -8,6 +11,7 @@ import type { ModelCatalog } from "@/lib/ai/catalog";
 import { PIPELINE_VERSION } from "@/lib/ai/models";
 import { listModules } from "@/lib/modules/registry";
 import { AiConfigForm } from "./ai-config-form";
+import { MoodlePanel } from "./moodle-panel";
 import { UsersTable } from "./users-table";
 import { CreateUserForm } from "./create-user-form";
 
@@ -38,6 +42,14 @@ export default async function AdminPage() {
     .catch(() => ({ chat: [], embedding: [], all: [] }));
 
   const [courses, files, documents, chunks, modules] = counts;
+
+  // The address Moodle should be told to use for this app: AUTH_URL when set,
+  // otherwise the one this very request came in on.
+  const h = await headers();
+  const origin = toolOrigin(
+    `${h.get("x-forwarded-proto") ?? "http"}://${h.get("x-forwarded-host") ?? h.get("host") ?? "localhost"}/`,
+  );
+  const moodle = await getMoodleOverview(origin);
 
   return (
     <>
@@ -83,6 +95,11 @@ export default async function AdminPage() {
       <section className="mb-8">
         <h2 className="mb-4 text-lg font-medium">AI configuration</h2>
         <AiConfigForm settings={aiSettings} models={models} />
+      </section>
+
+      <section className="mb-8">
+        <h2 className="mb-4 text-lg font-medium">Moodle</h2>
+        <MoodlePanel overview={moodle} />
       </section>
 
       <section className="mb-8">

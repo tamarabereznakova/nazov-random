@@ -98,6 +98,10 @@ services:
       OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
       # no key, or MOCK_AI=1 -> deterministic offline fixtures
       MOCK_AI: ${MOCK_AI:-0}
+      # Moodle / LTI 1.3: off unless switched on
+      MOODLE_ENABLED: ${MOODLE_ENABLED:-0}
+      MOODLE_ADAPTER: ${MOODLE_ADAPTER:-lti}
+      MOODLE_ALLOW_INSECURE: ${MOODLE_ALLOW_INSECURE:-0}
       STORAGE_DRIVER: local
       STORAGE_LOCAL_DIR: /app/storage
     ports:
