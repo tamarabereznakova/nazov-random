@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useOptimistic, useState, useTransition } from "react";
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
+import { Button } from "@/components/ui";
 import { mergeRewards, type Rewards } from "@/lib/events/types";
 import { ModuleRenderer } from "@/lib/modules/renderers";
 import { callModuleAction, saveProgressAction } from "../actions";
@@ -44,6 +46,11 @@ export function ModuleHost({
   const [rewards, setRewards] = useState<Rewards | null>(null);
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Nothing on this page can be saved any more, and the page offers a reload:
+  // the module was regenerated while the page was open, or the app itself was
+  // updated (redeployed), so this page's code no longer matches the server's.
+  const [outdated, setOutdated] = useState<"regenerated" | "app-updated" | null>(null);
+  const router = useRouter();
 
   // quick successive rewards (+1 XP per card) add up in one toast
   const addRewards = useCallback((next: Rewards) => {
@@ -59,15 +66,17 @@ export function ModuleHost({
       try {
         const result = await saveProgressAction(moduleInstanceId, generation, next);
         if (result.stale) {
-          setError(
-            "This module was regenerated since you opened it, so this was not saved. Reload the page to get the new version.",
-          );
+          setOutdated("regenerated");
           return;
         }
         if (result.payload !== undefined) setPayload(result.payload);
         if (result.rewards) addRewards(result.rewards);
         setError(null);
-      } catch {
+      } catch (err) {
+        if (unstable_isUnrecognizedActionError(err)) {
+          setOutdated("app-updated");
+          return;
+        }
         setError("Could not save your progress — it is kept locally for now.");
       }
     });
@@ -79,7 +88,11 @@ export function ModuleHost({
       let response;
       try {
         response = await callModuleAction(moduleInstanceId, name, input ?? {});
-      } catch {
+      } catch (err) {
+        if (unstable_isUnrecognizedActionError(err)) {
+          setOutdated("app-updated");
+          throw new Error("The app was updated since you opened this page. Reload the page and try again.");
+        }
         throw new Error("Could not reach the server. Check your connection and try again.");
       }
       if (!response.ok) throw new Error(response.error);
@@ -91,10 +104,34 @@ export function ModuleHost({
 
   return (
     <div className="space-y-4">
-      {error && (
-        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-          {error}
-        </p>
+      {(outdated || error) && (
+        // sticky: a learner halfway down a quiz has to see that their answers
+        // are not being saved, rather than find out after submitting
+        <div className="sticky top-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <span>
+            {outdated === "regenerated"
+              ? "This module was regenerated since you opened it, so your answers here are no longer saved."
+              : outdated === "app-updated"
+                ? "The app was updated since you opened this page, so your answers here are not being saved."
+                : error}
+          </span>
+          {outdated === "regenerated" && (
+            // a new key for the host (the content id) remounts it fresh
+            <Button type="button" className="px-3 py-1.5 text-xs" onClick={() => router.refresh()}>
+              Load the new version
+            </Button>
+          )}
+          {outdated === "app-updated" && (
+            // the page runs the old build's code: only a full reload gets the new one
+            <Button
+              type="button"
+              className="px-3 py-1.5 text-xs"
+              onClick={() => window.location.reload()}
+            >
+              Reload the page
+            </Button>
+          )}
+        </div>
       )}
       <ModuleRenderer
         moduleType={moduleType}

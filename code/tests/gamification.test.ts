@@ -9,7 +9,15 @@ import {
   ruleFor,
   xpForLevel,
 } from "@/lib/gamification/rules";
-import { ACHIEVEMENTS, newlyEarned, type AchievementStats } from "@/lib/gamification/achievements";
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_CATEGORIES,
+  newlyEarned,
+  progressTowards,
+  type AchievementStats,
+} from "@/lib/gamification/achievements";
+import { listModules } from "@/lib/modules/registry";
+import { summaryModule } from "@/modules/summary/module";
 import { pseudonymFor } from "@/lib/gamification/pseudonym";
 import { addDays, localDateKey, startOfLocalDay, startOfLocalWeek } from "@/lib/time";
 import { formatDate } from "@/lib/utils";
@@ -220,6 +228,66 @@ describe("achievements", () => {
 
   it("never unlock on an empty profile — no badge is free", () => {
     expect(newlyEarned(base, new Set())).toEqual([]);
+  });
+
+  it("cover every learning module, each in a group the page shows", () => {
+    const categories = new Set<string>(ACHIEVEMENT_CATEGORIES.map((c) => c.key));
+    for (const a of ACHIEVEMENTS) expect(categories, a.code).toContain(a.category);
+
+    // a new module needs an achievement of its own: add one in
+    // lib/gamification/achievements.ts with the module's key as its category
+    const covered = new Set<string>(ACHIEVEMENTS.map((a) => a.category));
+    const missing = listModules()
+      .map((m) => m.key)
+      .filter((key) => !covered.has(key));
+    expect(missing, "modules without an achievement").toEqual([]);
+  });
+
+  it("count a weak-spots practice only when it happened in weak spots", () => {
+    // the same quiz and deck events elsewhere are not weak-spots practice
+    expect(unlocked({ quiz_submitted: 3 }, { countsByModule: { quiz: { quiz_submitted: 3 } } })).not.toContain(
+      "weak_spot_hunter",
+    );
+    expect(
+      unlocked({ quiz_submitted: 1 }, { countsByModule: { weakspots: { quiz_submitted: 1 } } }),
+    ).toContain("weak_spot_hunter");
+    expect(
+      unlocked({ deck_completed: 1 }, { countsByModule: { weakspots: { deck_completed: 1 } } }),
+    ).toContain("weak_spot_hunter");
+  });
+
+  it("count the summaries read", () => {
+    expect(unlocked({ summary_read: 1 })).toContain("big_picture");
+    expect(unlocked({ summary_read: 4 })).not.toContain("revision_ready");
+    expect(unlocked({ summary_read: 5 })).toContain("revision_ready");
+  });
+
+  it("show how close a locked one is, never past the goal", () => {
+    const cardSharp = ACHIEVEMENTS.find((a) => a.code === "card_sharp")!;
+    expect(progressTowards(cardSharp, { ...base, counts: { card_reviewed: 37 } })).toEqual({
+      current: 37,
+      goal: 100,
+      reached: false,
+    });
+    expect(progressTowards(cardSharp, { ...base, counts: { card_reviewed: 140 } })).toEqual({
+      current: 100,
+      goal: 100,
+      reached: true,
+    });
+  });
+});
+
+describe("summary module", () => {
+  const events = summaryModule.events!;
+  const payload = summaryModule.payloadSchema.parse({ title: "T", keyPoints: ["k"] });
+
+  it("reports a summary read the first time it is opened, and only then", () => {
+    expect(events({ previous: null, next: { viewed: true }, payload })).toEqual([
+      { type: "summary_read", key: "read" },
+    ]);
+    expect(events({ previous: { viewed: false }, next: { viewed: true }, payload })).toHaveLength(1);
+    expect(events({ previous: { viewed: true }, next: { viewed: true }, payload })).toEqual([]);
+    expect(events({ previous: null, next: { viewed: false }, payload })).toEqual([]);
   });
 });
 

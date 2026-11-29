@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Check, RotateCcw, X } from "lucide-react";
 import type { RendererProps } from "@/lib/modules/types";
+import { deckQueue, markCard } from "./deck";
 import type { FlashcardsPayload, FlashcardsProgress } from "./schema";
 
 export function FlashcardsRenderer({
@@ -13,42 +14,28 @@ export function FlashcardsRenderer({
 }: RendererProps<FlashcardsPayload, FlashcardsProgress>) {
   const cards = payload.cards;
 
-  // Cards marked "unknown" come back around before unseen ones; known cards
-  // drop out. Cheap spaced repetition without extra state.
-  const order = useMemo(() => {
-    const unseen = cards
-      .map((_, i) => i)
-      .filter((i) => !progress.known.includes(i) && !progress.unknown.includes(i));
-    return [...unseen, ...progress.unknown.filter((i) => i < cards.length)];
-  }, [cards, progress.known, progress.unknown]);
-
-  const [position, setPosition] = useState(0);
+  // Unseen cards first, then the ones to review again; known cards drop out.
+  // Cheap spaced repetition without extra state: the card shown is always the
+  // head of the queue (see deck.ts).
+  const queue = useMemo(() => deckQueue(progress, cards.length), [progress, cards.length]);
   const [flipped, setFlipped] = useState(false);
 
-  const index = order[Math.min(position, Math.max(order.length - 1, 0))];
+  const index = queue[0];
   const card = index === undefined ? undefined : cards[index];
-  const done = order.length === 0 || card === undefined;
+  const done = card === undefined;
+  // the only card left keeps coming back until it is known
+  const lastOneLeft =
+    queue.length === 1 && index !== undefined && progress.unknown.includes(index);
 
   function mark(known: boolean) {
     if (readOnly || index === undefined) return;
-    const next: FlashcardsProgress = {
-      lastIndex: index,
-      known: known
-        ? [...new Set([...progress.known, index])]
-        : progress.known.filter((i) => i !== index),
-      unknown: known
-        ? progress.unknown.filter((i) => i !== index)
-        : [...new Set([...progress.unknown, index])],
-    };
-    onProgress(next);
+    onProgress(markCard(progress, index, known));
     setFlipped(false);
-    setPosition((p) => p + 1);
   }
 
   function reset() {
     if (readOnly) return;
     onProgress({ lastIndex: 0, known: [], unknown: [] });
-    setPosition(0);
     setFlipped(false);
   }
 
@@ -74,7 +61,9 @@ export function FlashcardsRenderer({
     <div className="space-y-4">
       <div className="flex items-center justify-between text-sm text-neutral-500">
         <span>
-          Card {Math.min(position + 1, order.length)} of {order.length}
+          {lastOneLeft
+            ? "Last card — it comes back until you know it"
+            : `${queue.length} ${queue.length === 1 ? "card" : "cards"} to go`}
         </span>
         <span>
           {progress.known.length} known · {progress.unknown.length} to review

@@ -15,6 +15,8 @@ import {
 import {
   ACHIEVEMENTS,
   newlyEarned,
+  progressTowards,
+  type AchievementCategory,
   type AchievementIcon,
   type AchievementStats,
 } from "./achievements";
@@ -165,16 +167,32 @@ async function activeDays(userId: string): Promise<string[]> {
 }
 
 async function achievementStats(userId: string): Promise<AchievementStats> {
-  const [xp, byType, days] = await Promise.all([
+  const [xp, byType, byModule, days] = await Promise.all([
     totalXp(userId),
     prisma.xpEvent.groupBy({ by: ["type"], where: { userId }, _count: { _all: true } }),
+    // XpEvent keeps the module id as a plain column, so this is a join by hand;
+    // events from a module deleted since then no longer count here
+    prisma.$queryRaw<{ moduleType: string; type: string; count: number }[]>`
+      SELECT m."moduleType" AS "moduleType", x."type" AS "type", COUNT(*)::int AS "count"
+      FROM "XpEvent" x
+      JOIN "ModuleInstance" m ON m."id" = x."moduleInstanceId"
+      WHERE x."userId" = ${userId}
+      GROUP BY m."moduleType", x."type"
+    `,
     activeDays(userId),
   ]);
+
+  const countsByModule: Record<string, Record<string, number>> = {};
+  for (const row of byModule) {
+    countsByModule[row.moduleType] = { ...countsByModule[row.moduleType], [row.type]: row.count };
+  }
+
   return {
     totalXp: xp,
     level: levelForXp(xp),
     longestStreak: computeStreak(days, localDateKey(new Date())).longest,
     counts: Object.fromEntries(byType.map((r) => [r.type, r._count._all])),
+    countsByModule,
   };
 }
 
@@ -213,23 +231,44 @@ export interface AchievementView {
   name: string;
   description: string;
   icon: AchievementIcon;
+  category: AchievementCategory;
+  /**
+   * Recorded, or already reached: one added after the learner qualified is
+   * recorded with their next activity, but shows as theirs straight away.
+   */
+  unlocked: boolean;
+  /** When it was recorded; null while locked, or reached but not recorded yet. */
   earnedAt: Date | null;
+  /** Progress towards the goal, capped at it. */
+  current: number;
+  goal: number;
 }
 
-/** Every achievement, earned ones with their date — locked ones show the goal. */
+/** Every achievement: unlocked ones with their date, locked ones with progress. */
 export async function listAchievements(userId: string): Promise<AchievementView[]> {
-  const earned = await prisma.userAchievement.findMany({
-    where: { userId },
-    select: { code: true, earnedAt: true },
-  });
+  const [earned, stats] = await Promise.all([
+    prisma.userAchievement.findMany({
+      where: { userId },
+      select: { code: true, earnedAt: true },
+    }),
+    achievementStats(userId),
+  ]);
   const earnedAt = new Map(earned.map((e) => [e.code, e.earnedAt]));
-  return ACHIEVEMENTS.map((a) => ({
-    code: a.code,
-    name: a.name,
-    description: a.description,
-    icon: a.icon,
-    earnedAt: earnedAt.get(a.code) ?? null,
-  }));
+  return ACHIEVEMENTS.map((a) => {
+    const progress = progressTowards(a, stats);
+    const recorded = earnedAt.get(a.code) ?? null;
+    return {
+      code: a.code,
+      name: a.name,
+      description: a.description,
+      icon: a.icon,
+      category: a.category,
+      unlocked: recorded !== null || progress.reached,
+      earnedAt: recorded,
+      current: recorded ? progress.goal : progress.current,
+      goal: progress.goal,
+    };
+  });
 }
 
 // ------------------------------------------------------------- settings

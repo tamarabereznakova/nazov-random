@@ -54,4 +54,10 @@ export const summaryModule = defineModule<SummaryConfig, SummaryPayload, Summary
       ? { label: "Read", percent: 100 }
       : { label: "Not read yet", percent: 0 };
   },
+
+  // Reading a summary is learning too: it earns XP and counts towards the
+  // summary achievements, once per summary (the key is once-only).
+  events({ previous, next }) {
+    return next.viewed && !previous?.viewed ? [{ type: "summary_read", key: "read" }] : [];
+  },
 });

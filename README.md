@@ -304,7 +304,7 @@ with a comment.
 
 | Hook | What it is for | Used by |
 |---|---|---|
-| `events(change)` | Describe what a progress change means (`card_reviewed`, `quiz_submitted`). Pure, runs on the server. Gamification and mastery listen; the module never knows. | flashcards, quiz, explainer, weakspots |
+| `events(change)` | Describe what a progress change means (`card_reviewed`, `quiz_submitted`). Pure, runs on the server. Gamification and mastery listen; the module never knows. | flashcards, quiz, explainer, weakspots, summary |
 | `clientPayload(payload, progress, viewer)` | Decide what the browser may see. | quiz, weakspots — answer key stays on the server until submit |
 | `actions` | Server-side calls the Renderer makes through `runAction(name, input)`. Each declares `access: "read" \| "write"` and a zod `input`; the core does the access check and gives it a narrow `ActionContext` (search, AI, the learner's question inbox, `emit`). | ask |
 | `loadInitialData(ctx)` | Data the Renderer needs on first paint, read on the server and passed as `initialData`. Do not load data with an action from `useEffect`: server actions are for changes, and one fired during the first page load can hang. | ask |
@@ -356,15 +356,21 @@ achievements and a per-course leaderboard, all driven by learning events.
   ("Swift Fox"), never real names — consistent with the course page, which shows
   students only a head-count. Students can hide themselves; teachers can switch the
   board off for the course and see real names.
-- XP, level and streak sit in the header for students; level progress and
-  achievements are on the dashboard; rewards pop up as a toast in any module.
+- XP, level and streak sit in the header for students; rewards pop up as a toast in
+  any module. The dashboard shows level progress and a fixed-size achievements
+  summary — the latest unlocked and the four closest to unlocking — so it does not
+  grow with the number of achievements. **Achievements** (`/achievements`, "See all")
+  lists every one, grouped by module, with progress towards each locked one.
 - **Achievements cover every module** and come in tiers, so there is always a next
   one: *First steps*, flashcards (*Deck master*, *Card sharp*, *Deck collector*),
   quiz (*Quiz ace*, *Quiz champion*, *Quiz marathon*), ask (*Curious mind*,
-  *Deep thinker*), explainer (*Bookworm*, *Page turner*), streaks (*On a roll*,
+  *Deep thinker*), explainer (*Bookworm*, *Page turner*), summary (*Big picture*,
+  *Revision ready*), weak spots (*Weak spot hunter*), streaks (*On a roll*,
   *Week warrior*, *Unstoppable*) and levels (*Rising star*, *Shooting star*).
-  They are rule objects in `lib/gamification/achievements.ts`, checked against the
-  XP ledger — adding one needs no migration.
+  They are rule objects in `lib/gamification/achievements.ts` — a goal and how far
+  the learner is, checked against the XP ledger — so adding one needs no migration.
+  A module's achievements use the module's key as their category, and a unit test
+  fails while a module in the registry has none.
 - New modules earn XP without editing gamification: unknown event types get a small
   default.
 
