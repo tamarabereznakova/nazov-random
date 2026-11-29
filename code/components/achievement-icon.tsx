@@ -1,4 +1,4 @@
-import { Flame, Layers, MessageCircleQuestion, Sparkles, Star, Target } from "lucide-react";
+import { BookOpen, Flame, Layers, MessageCircleQuestion, Sparkles, Star, Target } from "lucide-react";
 import type { AchievementIcon as IconName } from "@/lib/gamification/achievements";
 
 /** Achievement definitions name an icon; this is the one place that draws it. */
@@ -7,6 +7,7 @@ const ICONS: Record<IconName, typeof Star> = {
   layers: Layers,
   target: Target,
   message: MessageCircleQuestion,
+  book: BookOpen,
   flame: Flame,
   star: Star,
 };

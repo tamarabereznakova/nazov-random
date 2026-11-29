@@ -358,6 +358,13 @@ achievements and a per-course leaderboard, all driven by learning events.
   board off for the course and see real names.
 - XP, level and streak sit in the header for students; level progress and
   achievements are on the dashboard; rewards pop up as a toast in any module.
+- **Achievements cover every module** and come in tiers, so there is always a next
+  one: *First steps*, flashcards (*Deck master*, *Card sharp*, *Deck collector*),
+  quiz (*Quiz ace*, *Quiz champion*, *Quiz marathon*), ask (*Curious mind*,
+  *Deep thinker*), explainer (*Bookworm*, *Page turner*), streaks (*On a roll*,
+  *Week warrior*, *Unstoppable*) and levels (*Rising star*, *Shooting star*).
+  They are rule objects in `lib/gamification/achievements.ts`, checked against the
+  XP ledger — adding one needs no migration.
 - New modules earn XP without editing gamification: unknown event types get a small
   default.
 

@@ -170,6 +170,57 @@ describe("achievements", () => {
     );
     expect(codes).not.toContain("curious_mind");
   });
+
+  // One helper so each case below reads as "these counts unlock these codes".
+  const unlocked = (counts: Record<string, number>, stats: Partial<AchievementStats> = {}) =>
+    newlyEarned({ ...base, ...stats, counts }, new Set()).map((a) => a.code);
+
+  it("pay attention to flashcards twice: finishing a deck and the grind behind it", () => {
+    expect(unlocked({ deck_completed: 4 })).toContain("deck_master");
+    expect(unlocked({ deck_completed: 4 })).not.toContain("deck_collector");
+    expect(unlocked({ deck_completed: 5 })).toContain("deck_collector");
+
+    expect(unlocked({ card_reviewed: 99 })).not.toContain("card_sharp");
+    expect(unlocked({ card_reviewed: 100 })).toContain("card_sharp");
+  });
+
+  it("tell a perfect quiz apart from a practised one", () => {
+    // ten poor submissions earn the habit badge but never the mastery one
+    const poor = unlocked({ quiz_submitted: 10 });
+    expect(poor).toContain("quiz_marathon");
+    expect(poor).not.toContain("quiz_ace");
+
+    expect(unlocked({ quiz_mastered: 4 })).toContain("quiz_ace");
+    expect(unlocked({ quiz_mastered: 4 })).not.toContain("quiz_champion");
+    expect(unlocked({ quiz_mastered: 5 })).toContain("quiz_champion");
+  });
+
+  it("keep asking, and keep reading", () => {
+    expect(unlocked({ question_asked: 24 })).not.toContain("deep_thinker");
+    expect(unlocked({ question_asked: 25 })).toContain("deep_thinker");
+
+    expect(unlocked({ section_read: 19 })).not.toContain("bookworm");
+    expect(unlocked({ section_read: 20 })).toContain("bookworm");
+    expect(unlocked({ section_read: 50 })).toEqual(
+      expect.arrayContaining(["bookworm", "page_turner"]),
+    );
+  });
+
+  it("are tiered, so a long streak and a high level keep giving", () => {
+    expect(unlocked({}, { level: 9 })).not.toContain("shooting_star");
+    expect(unlocked({}, { level: 10 })).toEqual(
+      expect.arrayContaining(["rising_star", "shooting_star"]),
+    );
+
+    expect(unlocked({}, { longestStreak: 29 })).not.toContain("unstoppable");
+    expect(unlocked({}, { longestStreak: 30 })).toEqual(
+      expect.arrayContaining(["on_a_roll", "week_warrior", "unstoppable"]),
+    );
+  });
+
+  it("never unlock on an empty profile — no badge is free", () => {
+    expect(newlyEarned(base, new Set())).toEqual([]);
+  });
 });
 
 describe("pseudonyms", () => {

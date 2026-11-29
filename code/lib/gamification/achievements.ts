@@ -13,7 +13,14 @@ export interface AchievementStats {
 }
 
 /** Icon names the UI knows how to draw (see achievement-icon.tsx). */
-export type AchievementIcon = "sparkles" | "layers" | "target" | "message" | "flame" | "star";
+export type AchievementIcon =
+  | "sparkles"
+  | "layers"
+  | "target"
+  | "message"
+  | "book"
+  | "flame"
+  | "star";
 
 export interface Achievement {
   /** Stable, stored on UserAchievement. Never rename. */
@@ -26,6 +33,8 @@ export interface Achievement {
 
 const count = (stats: AchievementStats, type: string) => stats.counts[type] ?? 0;
 
+// Grouped by what they are about, easy first, so the dashboard reads as a path
+// through the whole course rather than a list of unrelated badges.
 export const ACHIEVEMENTS: Achievement[] = [
   {
     code: "first_steps",
@@ -42,6 +51,20 @@ export const ACHIEVEMENTS: Achievement[] = [
     earned: (s) => count(s, "deck_completed") >= 1,
   },
   {
+    code: "card_sharp",
+    name: "Card sharp",
+    description: "Review 100 flashcards.",
+    icon: "layers",
+    earned: (s) => count(s, "card_reviewed") >= 100,
+  },
+  {
+    code: "deck_collector",
+    name: "Deck collector",
+    description: "Know every card in 5 flashcard decks.",
+    icon: "layers",
+    earned: (s) => count(s, "deck_completed") >= 5,
+  },
+  {
     code: "quiz_ace",
     name: "Quiz ace",
     description: "Score 90% or more on a quiz.",
@@ -49,11 +72,46 @@ export const ACHIEVEMENTS: Achievement[] = [
     earned: (s) => count(s, "quiz_mastered") >= 1,
   },
   {
+    code: "quiz_champion",
+    name: "Quiz champion",
+    description: "Score 90% or more on 5 quizzes.",
+    icon: "target",
+    earned: (s) => count(s, "quiz_mastered") >= 5,
+  },
+  {
+    code: "quiz_marathon",
+    name: "Quiz marathon",
+    description: "Submit 10 quizzes, whatever the score.",
+    icon: "target",
+    earned: (s) => count(s, "quiz_submitted") >= 10,
+  },
+  {
     code: "curious_mind",
     name: "Curious mind",
     description: "Ask 5 questions about your course material.",
     icon: "message",
     earned: (s) => count(s, "question_asked") >= 5,
+  },
+  {
+    code: "deep_thinker",
+    name: "Deep thinker",
+    description: "Ask 25 questions about your course material.",
+    icon: "message",
+    earned: (s) => count(s, "question_asked") >= 25,
+  },
+  {
+    code: "bookworm",
+    name: "Bookworm",
+    description: "Read 20 sections of an explainer.",
+    icon: "book",
+    earned: (s) => count(s, "section_read") >= 20,
+  },
+  {
+    code: "page_turner",
+    name: "Page turner",
+    description: "Read 50 sections of an explainer.",
+    icon: "book",
+    earned: (s) => count(s, "section_read") >= 50,
   },
   {
     code: "on_a_roll",
@@ -70,11 +128,25 @@ export const ACHIEVEMENTS: Achievement[] = [
     earned: (s) => s.longestStreak >= 7,
   },
   {
+    code: "unstoppable",
+    name: "Unstoppable",
+    description: "Study 30 days in a row.",
+    icon: "flame",
+    earned: (s) => s.longestStreak >= 30,
+  },
+  {
     code: "rising_star",
     name: "Rising star",
     description: "Reach level 5.",
     icon: "star",
     earned: (s) => s.level >= 5,
+  },
+  {
+    code: "shooting_star",
+    name: "Shooting star",
+    description: "Reach level 10.",
+    icon: "star",
+    earned: (s) => s.level >= 10,
   },
 ];
 

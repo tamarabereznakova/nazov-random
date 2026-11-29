@@ -115,7 +115,8 @@ Companion to the Project Plan. Learning modules (2.1 to 2.7) implement the `Lear
 - **Phase:** after the progress event bus exists (flashcards and quiz already emit events).
 - **Status: implemented** (`lib/gamification`, `lib/events`, header badge, dashboard, *Course → Leaderboard*). Deviations from the outline:
   - Only `XpEvent` stores points. Totals, levels and streaks are **computed from the ledger** on read, so there is no `UserStats` cache to drift; preferences live in `GamificationProfile` (leaderboard opt-out) and `CourseGamification` (teacher switch).
-  - Achievement definitions are rule objects **in code**, not a table; `UserAchievement` only records who unlocked what.
+  - Achievements are rule objects **in code**, not a table; `UserAchievement` only records who unlocked what.
+  - 16 achievements, tiered and spread over every module — flashcards, quiz, ask, explainer, streaks and levels — so each module has something to earn. Each one is a pure check over `AchievementStats` (ledger counts per event type, total XP, level, longest streak), so a new badge is a single entry in `lib/gamification/achievements.ts`.
   - Only students earn XP — teachers and admins never do and are never ranked.
   - Students see classmates only under **pseudonyms**; real names are for teachers. One app time zone (`Europe/Bratislava`) instead of per-user zones.
   - The progress event bus (section 4.2) exists: modules declare `events(change)`, the core publishes them, consumers are listed in `lib/events/index.ts`. Weak spots can plug in there.
