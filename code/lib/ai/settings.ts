@@ -65,14 +65,16 @@ export async function getAiSettings(): Promise<ResolvedAiSettings> {
     }
   }
 
+  const envBaseUrl = env.OPENAI_BASE_URL || env.BASE_URL;
+
   const resolved: ResolvedAiSettings = {
-    baseUrl: row?.baseUrl ?? null,
+    baseUrl: row?.baseUrl ?? (envBaseUrl || null),
     apiKey,
     chatModel: row?.chatModel ?? env.OPENAI_CHAT_MODEL,
     embeddingModel: row?.embeddingModel ?? env.OPENAI_EMBEDDING_MODEL,
     mocked: (row?.mockMode ?? env.MOCK_AI) || apiKey.length === 0,
     source: {
-      baseUrl: row?.baseUrl ? "db" : "default",
+      baseUrl: row?.baseUrl ? "db" : envBaseUrl ? "env" : "default",
       apiKey: apiKeySource,
       chatModel: row?.chatModel ? "db" : "env",
       embeddingModel: row?.embeddingModel ? "db" : "env",

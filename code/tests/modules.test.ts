@@ -139,11 +139,19 @@ describe("summary", () => {
   });
 
   it("marks a summary read once it has been viewed", () => {
-    expect(summaryModule.summarizeProgress({ viewed: false })).toEqual({
+    // the contract's second argument is the payload; summary ignores it
+    const payload = {
+      title: "Photosynthesis",
+      keyPoints: ["Light is captured in chloroplasts."],
+      outline: [],
+      glossary: [],
+      sourceChunkIds: [],
+    };
+    expect(summaryModule.summarizeProgress({ viewed: false }, payload)).toEqual({
       label: "Not read yet",
       percent: 0,
     });
-    expect(summaryModule.summarizeProgress({ viewed: true })).toEqual({
+    expect(summaryModule.summarizeProgress({ viewed: true }, payload)).toEqual({
       label: "Read",
       percent: 100,
     });

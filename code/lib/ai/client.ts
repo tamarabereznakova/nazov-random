@@ -30,6 +30,58 @@ export class AiError extends Error {
 
 let cached: { fingerprint: string; client: OpenAI } | null = null;
 
+/**
+ * Whether a real provider call is even possible: a key to authenticate with.
+ * Used to decide if a `preferReal` request can bypass mock mode.
+ */
+function canCallProvider(settings: ResolvedAiSettings): boolean {
+  return settings.apiKey.length > 0;
+}
+
+/** The real provider call behind ai.structured(), with retry and validation. */
+async function callStructured<T extends z.ZodType>(
+  opts: {
+    messages: ChatMessage[];
+    schema: T;
+    schemaName: string;
+    model?: string;
+    temperature?: number;
+  },
+  settings: ResolvedAiSettings,
+): Promise<z.output<T>> {
+  const model = opts.model ?? settings.chatModel;
+  const jsonSchema = z.toJSONSchema(opts.schema, { target: "draft-7" });
+
+  const raw = await withRetry("structured", async () => {
+    const res = await clientFor(settings).chat.completions.create({
+      model,
+      temperature: opts.temperature ?? 0.2,
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: opts.schemaName, schema: jsonSchema, strict: false },
+      },
+      messages: opts.messages,
+    });
+    logUsage(`structured:${opts.schemaName}`, model, res.usage);
+    return res.choices[0]?.message?.content ?? "";
+  });
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch (err) {
+    throw new AiError(`structured("${opts.schemaName}") returned invalid JSON`, err);
+  }
+
+  const result = opts.schema.safeParse(parsedJson);
+  if (!result.success) {
+    throw new AiError(
+      `structured("${opts.schemaName}") did not match its schema: ${result.error.message}`,
+    );
+  }
+  return result.data;
+}
+
 function clientFor(settings: ResolvedAiSettings): OpenAI {
   const fingerprint = `${settings.baseUrl ?? ""}|${settings.apiKey}`;
   if (cached?.fingerprint === fingerprint) return cached.client;
@@ -144,10 +196,18 @@ export const ai = {
     model?: string;
     temperature?: number;
     mock?: MockHint;
+    /**
+     * Ask the configured provider anyway when mock mode is on only because
+     * of an inherited/global switch, and fall back to the fixture only if no
+     * provider is usable or the call fails. A real answer beats a placeholder.
+     */
+    preferReal?: boolean;
   }): Promise<z.output<T>> {
     const settings = await getAiSettings();
+    const callProvider =
+      opts.preferReal === true && opts.mock !== undefined && canCallProvider(settings);
 
-    if (settings.mocked) {
+    if (settings.mocked && !callProvider) {
       if (!opts.mock) {
         throw new AiError(
           `structured("${opts.schemaName}") called in mock mode without a mock fixture`,
@@ -156,37 +216,20 @@ export const ai = {
       return opts.schema.parse(opts.mock());
     }
 
-    const model = opts.model ?? settings.chatModel;
-    const jsonSchema = z.toJSONSchema(opts.schema, { target: "draft-7" });
-
-    const raw = await withRetry("structured", async () => {
-      const res = await clientFor(settings).chat.completions.create({
-        model,
-        temperature: opts.temperature ?? 0.2,
-        response_format: {
-          type: "json_schema",
-          json_schema: { name: opts.schemaName, schema: jsonSchema, strict: false },
-        },
-        messages: opts.messages,
-      });
-      logUsage(`structured:${opts.schemaName}`, model, res.usage);
-      return res.choices[0]?.message?.content ?? "";
-    });
-
-    let parsedJson: unknown;
     try {
-      parsedJson = JSON.parse(raw);
+      return await callStructured(opts, settings);
     } catch (err) {
-      throw new AiError(`structured("${opts.schemaName}") returned invalid JSON`, err);
+      // Only a preferReal call gets here from mock mode; with a fixture it can
+      // still show something instead of failing the whole generation.
+      if (callProvider && opts.mock) {
+        console.error(
+          `[ai] structured("${opts.schemaName}") failed, using the mock fixture`,
+          err,
+        );
+        return opts.schema.parse(opts.mock());
+      }
+      throw err;
     }
-
-    const result = opts.schema.safeParse(parsedJson);
-    if (!result.success) {
-      throw new AiError(
-        `structured("${opts.schemaName}") did not match its schema: ${result.error.message}`,
-      );
-    }
-    return result.data;
   },
 
   /**

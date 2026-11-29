@@ -94,6 +94,9 @@ services:
       # set only when behind a proxy that rewrites the Host header
       AUTH_URL: ${AUTH_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # OpenAI-compatible provider endpoint; empty = api.openai.com
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      BASE_URL: ${BASE_URL:-}
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4o-mini}
       OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
       # no key, or MOCK_AI=1 -> deterministic offline fixtures

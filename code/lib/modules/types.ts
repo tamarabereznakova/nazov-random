@@ -16,6 +16,8 @@ export interface ModuleAi {
     schemaName: string;
     temperature?: number;
     mock?: () => unknown;
+    /** Use the configured provider even in mock mode, falling back to `mock`. */
+    preferReal?: boolean;
   }): Promise<z.output<T>>;
   /** Whether calls are served from fixtures right now. */
   mocked(): Promise<boolean>;

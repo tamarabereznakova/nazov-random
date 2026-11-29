@@ -26,7 +26,6 @@ const RENDERERS: Record<string, ComponentType<any>> = {
   weakspots: WeakspotsRenderer,
   summary: SummaryRenderer,
 };
-};
 
 export interface ModuleRendererProps {
   moduleType: string;
